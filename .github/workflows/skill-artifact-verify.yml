@@ -44,20 +44,32 @@ jobs:
             preset: web
             typecheck: "pnpm exec tsc --noEmit"
             check_dist: "false"
-    if: ${{ inputs.adapter == 'all' || inputs.adapter == matrix.id }}
     steps:
+      - name: Check adapter selection
+        id: guard
+        run: |
+          if [ "${{ inputs.adapter }}" = "all" ] || [ "${{ inputs.adapter }}" = "${{ matrix.id }}" ]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Checkout repository
+        if: steps.guard.outputs.run == 'true'
         uses: actions/checkout@v4
 
       - name: Setup pnpm
+        if: steps.guard.outputs.run == 'true'
         uses: pnpm/action-setup@v4
 
       - name: Setup Node.js
+        if: steps.guard.outputs.run == 'true'
         uses: actions/setup-node@v4
         with:
           node-version: "22"
 
       - name: Generate and verify isolated project
+        if: steps.guard.outputs.run == 'true'
         run: |
           TMP_DIR="$(mktemp -d)"
           APP_NAME="ci-${{ matrix.id }}"
