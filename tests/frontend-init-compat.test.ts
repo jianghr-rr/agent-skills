@@ -59,7 +59,7 @@ describe("frontend-init v2 three-host compatibility & hygiene regression", () =>
     const listed = listSkills({ repoRoot: REPO_ROOT, homeDir, allTargets: true });
     const fi = listed.find((item) => item.name === "frontend-init");
     expect(fi).toBeDefined();
-    expect(fi?.version).toBe("0.4.0");
+    expect(fi?.version).toBe("0.7.0");
     expect(fi?.kind).toBe("scaffold");
     expect(fi?.invocation).toBe("model-invoked");
 

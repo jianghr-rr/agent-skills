@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.7.0
+
+### Minor Changes
+
+- 新增 Monorepo 子应用初始化模式（`plan.mjs` / `create.mjs` `--workspace` 与可选 `--port=<n>`）：自动定位工作区根、扫描同仓已有应用端口并分配无冲突 `dev` 端口、清理子目录独立锁文件与嵌套 `.git`、移除子包冲突 `packageManager`、检测浮动 `"latest"` 依赖并输出工作区根级 `nextSteps`。
+- 升级受控增量补齐 `scripts/enhance.mjs` 支持模块化按需补齐（`--modules=core,agents,ci,hooks,env`，默认 `core` 向后兼容）：新增 `assets/shared/modules/` 模板，严格保持单应用隔离、非法模块拒写、冲突中止与幂等重跑。
+- 新增 2026 现代工程实战参考文档 `references/modern-patterns-v1.md`（真值上移、SSR 暗色防 FOUC、有意分叉、测试分层、容器多阶段构建与健康检查不耦合 DB、AI-Native 协作就绪度）。
+
+## 0.6.0
+
+### Minor Changes
+
+- 升级 G02 独立架构边界检查脚本 `assets/shared/scripts/check-boundaries.mjs`：合并解析 `package.json#imports`（如 `#/*`）与 `tsconfig.json#paths`；支持可选反 barrel 模式（`boundaries.entryMode: "direct"` 保护 tree-shaking 且继续强制禁止跨 feature 导入）；支持无 `src/` 根目录布局、`boundaries.layerAliases` 与 `boundaries.serverEntryPatterns`（允许 `app/api/` 服务端路由处理器合法调用 `server/*`）。
+- 升级 G06 独立产物预算脚本 `assets/shared/scripts/check-dist.mjs`：新增 `--route-manifest=<path>` 按祖先链 `preloads` 并集逐叶子路由计算首屏 JS/CSS gzip 与最大单 chunk 体积；新增 `--write-baseline`、`--ratchet` 与 `--baseline=<path>` 体积防劣化棘轮，拦截超容差膨胀、最大 chunk 回退与未登记新叶子路由。
+- 同步扩展默认策略模板 `assets/shared/engineering/policy.json`、门禁参考规范、评估用例与隔离测试套件。
+
+## 0.5.0
+
+### Minor Changes
+
+- 新增 Next.js App Router 适配器 `adapters/react-nextjs/` 及显式 `--adapter=<id>` 选择参数（`plan.mjs` / `create.mjs`），保持既定 `react + web → react-start` 默认向后兼容并输出 `alternativeAdapters`；交付中性 API 契约、`/api/health`、`/api/info`、`/api/v1/ping`、渲染异常恢复、404 与 `src/server/env.ts` 安全边界。
+- 深度升级只读审计脚本 `scripts/audit.mjs`：准确识别 Next.js（`runtime: "nextjs"`, `preset: "web"`）与 Nuxt，不再将 Next.js 误判为静态 SPA；全面探测传统与现代工具链（`.eslintrc.cjs`、`.prettierrc.js`、`eslint.config.ts`、Oxlint、Oxfmt、Ultracite、Knip、Lefthook、Husky、`.githooks`、`simple-git-hooks`）；零执行检出 5 类工程反例（Next.js 构建忽略类型/Lint、子包 `packageManager` 漂移、`"latest"`/`"*"` 浮动依赖、占位失败测试脚本、服务端 `.env.example` 缺失与公开前缀敏感键名脱敏告警）。
+- 升级增量补齐脚本 `scripts/enhance.mjs`：按目标应用 `runtime` 精准写入对应 `check:dist` 命令（Next.js 指向 `.next/static --ssr-client`，TanStack Start 指向 `dist/client --ssr-client`，静态 SPA 保持默认 `dist`）。
+
 ## 0.4.0
 
 ### Minor Changes

@@ -1,10 +1,11 @@
 {
-  "schemaVersion": "1.0.0",
+  "schemaVersion": "1.1.0",
   "adapters": [
     {
       "id": "react-vite",
       "framework": "react",
       "preset": "spa",
+      "runtime": "vite-spa",
       "upstream": {
         "package": "create-vite",
         "version": "9.4.1",
@@ -26,6 +27,7 @@
       "id": "vue-vite",
       "framework": "vue",
       "preset": "spa",
+      "runtime": "vite-spa",
       "upstream": {
         "package": "create-vite",
         "version": "9.4.1",
@@ -47,6 +49,7 @@
       "id": "react-start",
       "framework": "react",
       "preset": "web",
+      "runtime": "tanstack-start",
       "upstream": {
         "package": "@tanstack/cli",
         "version": "0.72.16",
@@ -73,6 +76,35 @@
       "status": "optional-server-contract",
       "typecheckCommand": "tsc --noEmit",
       "lintTool": "biome",
+      "componentTestTool": "react-testing-library"
+    },
+    {
+      "id": "react-nextjs",
+      "framework": "react",
+      "preset": "web",
+      "runtime": "nextjs",
+      "upstream": {
+        "package": "create-next-app",
+        "version": "15.3.2",
+        "argsTemplate": [
+          "create-next-app@15.3.2",
+          "{{name}}",
+          "--ts",
+          "--tailwind",
+          "--eslint",
+          "--app",
+          "--src-dir",
+          "--import-alias",
+          "@/*",
+          "--use-pnpm",
+          "--skip-install",
+          "--disable-git",
+          "--yes"
+        ]
+      },
+      "status": "optional-server-contract",
+      "typecheckCommand": "tsc --noEmit",
+      "lintTool": "eslint-config-next | biome | oxlint",
       "componentTestTool": "react-testing-library"
     }
   ],

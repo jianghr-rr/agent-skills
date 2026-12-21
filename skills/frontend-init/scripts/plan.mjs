@@ -14,6 +14,15 @@ export function loadRegistry(skillRoot = SKILL_ROOT) {
   return JSON.parse(fs.readFileSync(registryPath, "utf8"));
 }
 
+function safeReadJson(filePath) {
+  if (!fs.existsSync(filePath)) return null;
+  try {
+    return JSON.parse(fs.readFileSync(filePath, "utf8"));
+  } catch {
+    return null;
+  }
+}
+
 function normalizeRealPath(inputPath) {
   const resolved = path.resolve(inputPath);
   const trailing = [];
@@ -52,15 +61,77 @@ function isAncestorSymlink(targetPath, allowedRoot) {
   return false;
 }
 
+function findWorkspaceRoot(startDir) {
+  let cursor = path.resolve(startDir);
+  for (let depth = 0; depth <= 4; depth += 1) {
+    const hasWorkspaceYaml = fs.existsSync(path.join(cursor, "pnpm-workspace.yaml"));
+    const rootPkg = safeReadJson(path.join(cursor, "package.json"));
+    const hasWorkspacesField = Boolean(rootPkg?.workspaces);
+    if (hasWorkspaceYaml || hasWorkspacesField) {
+      return {
+        workspaceRoot: cursor,
+        rootPackageManager:
+          typeof rootPkg?.packageManager === "string" ? rootPkg.packageManager.trim() : null,
+      };
+    }
+    const parent = path.dirname(cursor);
+    if (parent === cursor) break;
+    cursor = parent;
+  }
+  return null;
+}
+
+function extractPortFromDevScript(devScript) {
+  if (typeof devScript !== "string" || !devScript.trim()) return null;
+  const explicitMatch = /(?:--port(?:=|\s+)|-p\s+)(\d{2,5})\b/.exec(devScript);
+  if (explicitMatch?.[1]) {
+    const parsed = Number.parseInt(explicitMatch[1], 10);
+    if (Number.isInteger(parsed) && parsed > 0) return parsed;
+  }
+  if (/\bnext\s+dev\b/.test(devScript)) return 3000;
+  if (/\bvite\b/.test(devScript)) return 5173;
+  return null;
+}
+
+function scanWorkspaceUsedPorts(workspaceRoot) {
+  const used = new Set();
+  for (const container of ["apps", "projects"]) {
+    const containerDir = path.join(workspaceRoot, container);
+    if (!fs.existsSync(containerDir)) continue;
+    for (const entry of fs.readdirSync(containerDir, { withFileTypes: true })) {
+      if (!entry.isDirectory() || entry.name.startsWith(".") || entry.name === "node_modules") {
+        continue;
+      }
+      const pkg = safeReadJson(path.join(containerDir, entry.name, "package.json"));
+      const port = extractPortFromDevScript(pkg?.scripts?.dev);
+      if (port !== null) {
+        used.add(port);
+      }
+    }
+  }
+  return [...used].sort((a, b) => a - b);
+}
+
+function pickAvailablePort(usedPorts, basePort = 3000) {
+  const usedSet = new Set(usedPorts);
+  let candidate = basePort;
+  while (usedSet.has(candidate)) {
+    candidate += 1;
+  }
+  return candidate;
+}
+
 export function buildPlan(input, skillRoot = SKILL_ROOT) {
   const errors = [];
   const name = typeof input.name === "string" ? input.name.trim() : "";
-  const framework = typeof input.framework === "string" ? input.framework.trim().toLowerCase() : "";
-  const preset =
-    typeof input.preset === "string" && input.preset.trim()
-      ? input.preset.trim().toLowerCase()
-      : "spa";
+  const requestedAdapterId =
+    typeof input.adapter === "string" ? input.adapter.trim().toLowerCase() : "";
+  const rawFramework =
+    typeof input.framework === "string" ? input.framework.trim().toLowerCase() : "";
+  const rawPreset = typeof input.preset === "string" ? input.preset.trim().toLowerCase() : "";
   const allowedRoot = path.resolve(input.allowedRoot ?? process.cwd());
+  const workspaceMode = Boolean(input.workspace);
+  const rawPort = input.port;
 
   if (!name) {
     errors.push({ code: "MISSING_NAME", message: "缺少必填参数 name" });
@@ -76,37 +147,121 @@ export function buildPlan(input, skillRoot = SKILL_ROOT) {
     });
   }
 
-  if (!framework) {
-    errors.push({
-      code: "MISSING_FRAMEWORK",
-      message: "未指定 framework（请选择 react 或 vue）；选择前不会写入任何文件",
-    });
-  } else if (framework !== "react" && framework !== "vue") {
-    errors.push({
-      code: "UNSUPPORTED_FRAMEWORK",
-      message: `不支持的框架 "${framework}"（首期仅支持 react 或 vue）`,
-    });
+  let requestedPort = null;
+  if (rawPort !== undefined && rawPort !== null && String(rawPort).trim() !== "") {
+    const parsedPort = Number.parseInt(String(rawPort), 10);
+    if (!Number.isInteger(parsedPort) || parsedPort < 1024 || parsedPort > 65535) {
+      errors.push({
+        code: "INVALID_PORT",
+        message: `端口号 "${rawPort}" 非法：须为 1024–65535 的整数`,
+      });
+    } else {
+      requestedPort = parsedPort;
+    }
   }
 
   const registry = loadRegistry(skillRoot);
   let adapter = null;
+  let framework = rawFramework;
+  let preset = rawPreset || "spa";
+  let alternativeAdapters = [];
 
-  if (framework === "react" || framework === "vue") {
-    const blocked = registry.unsupportedCombinations.find(
-      (item) => item.framework === framework && item.preset === preset,
-    );
-    if (blocked) {
-      errors.push({ code: "UNSUPPORTED_COMBINATION", message: blocked.reason });
+  if (requestedAdapterId) {
+    const matched = registry.adapters.find((item) => item.id === requestedAdapterId) ?? null;
+    if (!matched) {
+      errors.push({
+        code: "ADAPTER_NOT_FOUND",
+        message: `未找到指定适配器 "${requestedAdapterId}"，可选值: ${registry.adapters.map((item) => item.id).join(", ")}`,
+      });
     } else {
-      adapter =
-        registry.adapters.find((item) => item.framework === framework && item.preset === preset) ??
-        null;
-      if (!adapter) {
+      if (rawFramework && rawFramework !== matched.framework) {
         errors.push({
-          code: "ADAPTER_NOT_FOUND",
-          message: `未找到匹配 ${framework} + ${preset} 的适配器`,
+          code: "ADAPTER_MISMATCH",
+          message: `适配器 "${matched.id}" 仅适用于 framework=${matched.framework}，与传入的 framework=${rawFramework} 冲突`,
         });
       }
+      if (rawPreset && rawPreset !== matched.preset) {
+        errors.push({
+          code: "ADAPTER_MISMATCH",
+          message: `适配器 "${matched.id}" 仅适用于 preset=${matched.preset}，与传入的 preset=${rawPreset} 冲突`,
+        });
+      }
+      framework = rawFramework || matched.framework;
+      preset = rawPreset || matched.preset;
+      if (errors.every((e) => e.code !== "ADAPTER_MISMATCH")) {
+        adapter = matched;
+      }
+    }
+  } else {
+    if (!framework) {
+      errors.push({
+        code: "MISSING_FRAMEWORK",
+        message: "未指定 framework（请选择 react 或 vue）；选择前不会写入任何文件",
+      });
+    } else if (framework !== "react" && framework !== "vue") {
+      errors.push({
+        code: "UNSUPPORTED_FRAMEWORK",
+        message: `不支持的框架 "${framework}"（当前仅支持 react 或 vue）`,
+      });
+    }
+
+    if (framework === "react" || framework === "vue") {
+      const blocked = registry.unsupportedCombinations.find(
+        (item) => item.framework === framework && item.preset === preset,
+      );
+      if (blocked) {
+        errors.push({ code: "UNSUPPORTED_COMBINATION", message: blocked.reason });
+      } else {
+        const candidates = registry.adapters.filter(
+          (item) => item.framework === framework && item.preset === preset,
+        );
+        adapter = candidates[0] ?? null;
+        alternativeAdapters = candidates.slice(1).map((item) => item.id);
+        if (!adapter) {
+          errors.push({
+            code: "ADAPTER_NOT_FOUND",
+            message: `未找到匹配 ${framework} + ${preset} 的适配器`,
+          });
+        }
+      }
+    }
+  }
+
+  let workspace = {
+    enabled: false,
+    workspaceRoot: null,
+    rootPackageManager: null,
+    usedPorts: [],
+    allocatedPort: requestedPort,
+  };
+
+  if (workspaceMode) {
+    const detected = findWorkspaceRoot(allowedRoot);
+    if (!detected) {
+      errors.push({
+        code: "WORKSPACE_ROOT_NOT_FOUND",
+        message: `未在 ${allowedRoot} 或其上层目录检测到工作区根（pnpm-workspace.yaml 或 package.json#workspaces）`,
+      });
+    } else {
+      const usedPorts = scanWorkspaceUsedPorts(detected.workspaceRoot);
+      let allocatedPort = requestedPort;
+      if (requestedPort !== null) {
+        if (usedPorts.includes(requestedPort)) {
+          errors.push({
+            code: "PORT_CONFLICT",
+            message: `显式端口 ${requestedPort} 已被工作区已有应用占用（已用端口: ${usedPorts.join(", ")}）`,
+          });
+        }
+      } else {
+        allocatedPort = pickAvailablePort(usedPorts, 3000);
+      }
+      workspace = {
+        enabled: true,
+        workspaceRoot: detected.workspaceRoot,
+        rootPackageManager: detected.rootPackageManager,
+        usedPorts,
+        allocatedPort,
+      };
     }
   }
 
@@ -153,8 +308,19 @@ export function buildPlan(input, skillRoot = SKILL_ROOT) {
   return {
     ok: errors.length === 0,
     errors,
-    request: { name, framework, preset, allowedRoot, targetDir },
+    request: {
+      name,
+      framework,
+      preset,
+      adapter: requestedAdapterId || (adapter?.id ?? ""),
+      workspace: workspaceMode,
+      port: requestedPort,
+      allowedRoot,
+      targetDir,
+    },
+    workspace,
     adapter,
+    alternativeAdapters,
     upstreamArgs: adapter
       ? adapter.upstream.argsTemplate.map((token) => token.replaceAll("{{name}}", name))
       : [],
@@ -164,9 +330,12 @@ export function buildPlan(input, skillRoot = SKILL_ROOT) {
 function parseCliArgs(argv) {
   const result = {};
   for (const arg of argv) {
-    if (arg.startsWith("--name=")) result.name = arg.slice(7);
+    if (arg === "--workspace") result.workspace = true;
+    else if (arg.startsWith("--port=")) result.port = arg.slice(7);
+    else if (arg.startsWith("--name=")) result.name = arg.slice(7);
     else if (arg.startsWith("--framework=")) result.framework = arg.slice(12);
     else if (arg.startsWith("--preset=")) result.preset = arg.slice(9);
+    else if (arg.startsWith("--adapter=")) result.adapter = arg.slice(10);
     else if (arg.startsWith("--target=")) result.target = arg.slice(9);
     else if (arg.startsWith("--allowed-root=")) result.allowedRoot = arg.slice(15);
   }
