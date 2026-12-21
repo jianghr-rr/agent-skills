@@ -4,6 +4,7 @@ description: Initializes, audits, and incrementally enhances React and Vue front
 license: MIT
 metadata:
   version: "0.4.0"
+  kind: scaffold
   status: complete-v0
   category: frontend-engineering
 ---
@@ -24,6 +25,8 @@ metadata:
 
 ## 三种操作工作流
 
+> **路径约定**：下列 `scripts/*.mjs` 均位于本 Skill 安装目录（即本 `SKILL.md` 所在目录）；跨项目调用时请相对本 Skill 目录解析脚本路径，并将 `--allowed-root` 或 `<repoPath>` 指向目标业务项目目录。
+
 ### 1. 创建新工程（`create`）
 
 1. 先运行 `node scripts/plan.mjs --name=<app> --framework=<react|vue> --preset=<spa|web> --allowed-root=<dir>`。未指定框架或组合不兼容（如 `vue + web`）时立即停止，禁止擅自切换框架或提前写入。
@@ -42,5 +45,5 @@ metadata:
 ## 安全红线与诚实报告
 
 - 未实际执行的运行检查一律标为 **未核实**；补齐配置后仅报告“配置已补，运行待核实”与“强制合并检查未核实”。
-- 严禁引入来源仓库私有包（如 `@oryxjs/*`）、业务宪章、默认登录/数据库或云凭据。
+- 严禁引入任何来源仓库私有工作区包（如 `@internal/*`）、业务宪章、默认登录/数据库或云凭据。
 - 敏感值泄漏（G05）与产物摘要不符（G08）不可豁免；禁止用 `passWithNoTests` 伪造绿灯。

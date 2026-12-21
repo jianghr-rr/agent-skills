@@ -2,13 +2,13 @@
 
 独立的个人 Agent Skills 工程化仓库，用于长期研发、测试、评估、管理与分发跨项目复用的通用 Skills，遵循 [Agent Skills 开放规范](https://agentskills.io)，面向 **OpenAI Codex**、**Anthropic Claude Code** 与 **Google Antigravity** 三端兼容。
 
-> **当前状态**：基础工程化与 `skills/frontend-init/` **v0.4.0** 已交付；正在按 **v2 里程碑（M1–M6）** 推进三端多宿主适配（含 Antigravity 接入）、生命周期事务安全与三层质量门禁升级，详见 [实施路线](docs/roadmap.md)。
+> **当前状态**：**v2 工程化升级（M1–M6 / Feature `008`–`013`）已全部完成验收**——具备三端多宿主适配（Codex / Claude Code / Google Antigravity）、三阶段原子生命周期 CLI、强化版三层质量门禁与自动化版本同步闭环，`skills/frontend-init/` **v0.4.0** 已完成最小兼容迁移与隔离回归验证，详见 [实施路线](docs/roadmap.md)。
 
 ## 可用 Skills
 
 | Skill | 当前版本 | 用途 | 状态 |
 | --- | --- | --- | --- |
-| [frontend-init](skills/frontend-init/SKILL.md) | `v0.4.0` | React / Vue 通用前端项目初始化（`create`）、只读工程审计（`audit`）与受控增量改进（`enhance`），覆盖 W01–W08 与 G01–G10 | 可用（Tier 1 / Tier 2 已验证；三端实测与 Tier 3 归档计划于 M6） |
+| [frontend-init](skills/frontend-init/SKILL.md) | `v0.4.0` | React / Vue 通用前端项目初始化（`create`）、只读工程审计（`audit`）与受控增量改进（`enhance`），覆盖 W01–W08 与 G01–G10 | 可用（L1/L2 全通过；L3/L4 状态见 [就绪报告](evals/frontend-init/reports/0.4.0-readiness.md)） |
 
 ## 快速开始与生命周期命令
 
@@ -60,6 +60,7 @@ pnpm skills:version-sync [name]                         # 将 package.json 版�
 - [多宿主兼容性矩阵（Codex / Claude Code / Antigravity）](docs/host-compatibility.md)
 - [分阶段实施路线与验收标准](docs/roadmap.md)
 - [Skill 编写规范与质量标准](docs/skill-authoring.md)
+- [新增通用 Skill 标准开发手册（New Skill Playbook）](docs/new-skill-playbook.md)
 - [协作、Hooks、Changesets 与 Spec Kit 规范](docs/Contributing.md)
 - [Spec Kit 隔离环境说明](tools/spec-kit/README.md)
 - 架构决策记录（ADR）：
