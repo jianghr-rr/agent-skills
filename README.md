@@ -7,6 +7,7 @@
 | 名称 | 版本 | 说明 |
 | --- | --- | --- |
 | [frontend-init](skills/frontend-init/SKILL.md) | `0.4.0` | React / Vue 前端项目初始化（`create`）、工程审计（`audit`）与增量改进（`enhance`） |
+| [logging](skills/logging/SKILL.md) | `0.2.0` | 跨语言/跨平台通用日志工程（盘点、审计、设计选型、脱敏、请求关联、GLA 参考栈、只读校验脚本与排障运维） |
 
 ## 使用
 

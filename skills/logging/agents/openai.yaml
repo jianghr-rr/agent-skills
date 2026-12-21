@@ -1,0 +1,3 @@
+interface:
+  display_name: "Logging Engineering"
+  short_description: "Cross-project logging engineering: audit, design, structured logging, redaction, trace correlation, stack selection, querying, and platform operations."

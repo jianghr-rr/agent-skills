@@ -1,0 +1,185 @@
+{
+  "schemaVersion": "1.0.0",
+  "fallbackPolicy": "When a target technology has status 'planned' or is unlisted, state the adapter status honestly and apply core references (L1-L7) with official ecosystem idioms without fabricating unverified templates or forcing stack migration.",
+  "dimensions": {
+    "languages": [
+      {
+        "id": "nodejs-typescript",
+        "displayName": "Node.js / TypeScript",
+        "libraries": ["pino", "winston"],
+        "defaultLibrary": "pino",
+        "contextMechanism": "node:async_hooks AsyncLocalStorage",
+        "priority": "P0",
+        "status": "verified-contract",
+        "doc": "adapters/languages/nodejs-typescript.md"
+      },
+      {
+        "id": "python",
+        "displayName": "Python",
+        "libraries": ["structlog", "logging", "loguru"],
+        "defaultLibrary": "structlog",
+        "contextMechanism": "contextvars",
+        "priority": "P1",
+        "status": "planned",
+        "plannedFeature": "017"
+      },
+      {
+        "id": "go",
+        "displayName": "Go",
+        "libraries": ["log/slog", "zap", "zerolog"],
+        "defaultLibrary": "log/slog",
+        "contextMechanism": "context.Context",
+        "priority": "P1",
+        "status": "planned",
+        "plannedFeature": "017"
+      },
+      {
+        "id": "java-spring",
+        "displayName": "Java / Spring Boot",
+        "libraries": ["slf4j", "logback", "log4j2"],
+        "defaultLibrary": "logback",
+        "contextMechanism": "SLF4J MDC / OpenTelemetry Java agent",
+        "priority": "P1",
+        "status": "planned",
+        "plannedFeature": "017"
+      },
+      {
+        "id": "dotnet",
+        "displayName": ".NET",
+        "libraries": ["Microsoft.Extensions.Logging", "Serilog"],
+        "defaultLibrary": "Serilog",
+        "contextMechanism": "AsyncLocal / ILogger.BeginScope",
+        "priority": "P2",
+        "status": "planned",
+        "plannedFeature": "018"
+      },
+      {
+        "id": "php",
+        "displayName": "PHP",
+        "libraries": ["Monolog"],
+        "defaultLibrary": "Monolog",
+        "contextMechanism": "Request processor / PSR-3 context",
+        "priority": "P2",
+        "status": "planned",
+        "plannedFeature": "018"
+      },
+      {
+        "id": "rust",
+        "displayName": "Rust",
+        "libraries": ["tracing"],
+        "defaultLibrary": "tracing",
+        "contextMechanism": "tracing::Span",
+        "priority": "P2",
+        "status": "planned",
+        "plannedFeature": "018"
+      },
+      {
+        "id": "browser-frontend",
+        "displayName": "Browser Frontend (Controlled Reporting)",
+        "libraries": ["controlled-telemetry-client"],
+        "priority": "P2",
+        "status": "planned",
+        "plannedFeature": "018"
+      }
+    ],
+    "collectors": [
+      {
+        "id": "grafana-alloy",
+        "displayName": "Grafana Alloy",
+        "replaces": ["promtail"],
+        "priority": "P0",
+        "status": "verified-contract",
+        "doc": "adapters/collectors/grafana-alloy.md"
+      },
+      {
+        "id": "fluent-bit",
+        "displayName": "Fluent Bit",
+        "priority": "P1",
+        "status": "planned",
+        "plannedFeature": "017"
+      },
+      {
+        "id": "otel-collector",
+        "displayName": "OpenTelemetry Collector",
+        "priority": "P1",
+        "status": "planned",
+        "plannedFeature": "017"
+      },
+      {
+        "id": "vector",
+        "displayName": "Vector",
+        "priority": "P2",
+        "status": "planned",
+        "plannedFeature": "018"
+      },
+      {
+        "id": "elastic-agent-filebeat",
+        "displayName": "Elastic Agent / Filebeat",
+        "priority": "P2",
+        "status": "planned",
+        "plannedFeature": "018"
+      }
+    ],
+    "storage": [
+      {
+        "id": "local-docker-jq",
+        "displayName": "Local File / Docker + jq",
+        "priority": "P0",
+        "status": "verified-contract",
+        "doc": "adapters/storage/local-and-loki.md"
+      },
+      {
+        "id": "grafana-loki",
+        "displayName": "Grafana Loki 3.x (TSDB v13)",
+        "priority": "P0",
+        "status": "verified-contract",
+        "doc": "adapters/storage/local-and-loki.md"
+      },
+      {
+        "id": "elasticsearch-opensearch",
+        "displayName": "Elasticsearch / OpenSearch",
+        "priority": "P2",
+        "status": "planned",
+        "plannedFeature": "018"
+      },
+      {
+        "id": "clickhouse",
+        "displayName": "ClickHouse",
+        "priority": "P2",
+        "status": "planned",
+        "plannedFeature": "018"
+      },
+      {
+        "id": "cloud-managed",
+        "displayName": "Cloud Managed Logging (SLS / CLS / CloudWatch / Cloud Logging)",
+        "priority": "P2",
+        "status": "planned",
+        "plannedFeature": "018"
+      }
+    ],
+    "platforms": [
+      {
+        "id": "docker-compose",
+        "displayName": "Docker Compose (+ Optional Nginx/Caddy/Baota Proxy)",
+        "optionalIngress": ["nginx", "caddy", "baota"],
+        "priority": "P0",
+        "status": "verified-contract",
+        "doc": "adapters/platforms/docker-compose-and-proxy.md"
+      },
+      {
+        "id": "kubernetes",
+        "displayName": "Kubernetes (DaemonSet & Kubelet Rotation)",
+        "priority": "P1",
+        "status": "planned",
+        "plannedFeature": "017"
+      },
+      {
+        "id": "linux-systemd",
+        "displayName": "Linux systemd / journald",
+        "priority": "P2",
+        "status": "planned",
+        "plannedFeature": "018"
+      }
+    ]
+  }
+}

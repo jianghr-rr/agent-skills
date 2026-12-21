@@ -3,6 +3,20 @@
 > **当前进度（2026-12-21）**：
 > - **v1 历史基线（Phase 0–5C）**：主流程全部完成，`skills/frontend-init/` 已交付至 **v0.4.0**。
 > - **v2 工程化升级（M1–M6）**：**M1–M6（Feature `008`–`013`）已全部完成验收**（见 [v2 升级设计包](v2-upgrade/04-speckit-and-roadmap.md) 与 [新增通用 Skill 标准开发手册](new-skill-playbook.md)），仓库已全面就绪支撑 Codex / Claude Code / Google Antigravity 三端通用 Skill 长期持续研发。
+> - **通用 `logging` Skill（Feature `014`、`016`–`018`）**：Phase 0 架构设计（[docs/logging/](logging/README.md)）已完成并获确认，**Feature `014`（`v0.1.0` 核心基线）与 Feature `016`（`v0.2.0` GLA 参考栈 + 3 个确定性只读 `.mjs` 校验脚本 + Tier 2 CI，顺延避开并行 `015`）已交付验收**，后续按 `017`（多语言 + K8s）→ `018`（异构存储与全栈扩展）渐进演进。
+
+---
+
+## 0. 通用 `logging` Skill 演进路线（Feature `014`、`016`–`018`）
+
+> 详细架构与验收标准见 [logging 设计包](logging/README.md) 与 [实施路线规划](logging/08-roadmap-and-speckit-plan.md)。
+
+| Feature | 目标版本 | 状态 | 核心交付物 | 依赖 |
+| --- | --- | --- | --- | --- |
+| `014-logging-core-foundation` | `v0.1.0` | 已完成（Tier 1 通过；三端真实宿主 Tier 3 待验证） | `skills/logging/SKILL.md`（9 模式/3 权限层）、6 份核心参考文档、`adapters/registry.json`、`adapters/languages/nodejs-typescript.md`、`evals/logging/evals.json`、隔离回归测试与 ADR-0007/0008 转正 | v2 基线（M1–M6） |
+| `016-logging-gla-stack-and-scripts` | `v0.2.0` | 已完成（Tier 1 + 脱离仓库隔离脚本实测通过；Docker 镜像内验证已接入 Tier 2 CI；三端真实宿主 Tier 3 待验证） | `analytics-alerting.md`、3 份 P0 基础设施适配器（Alloy/Loki/Compose+Proxy）、`assets/`（GLA 栈、Nginx/Caddy/宝塔反代、jq/LogQL）、3 个纯 `node:*` 只读 `.mjs` 校验脚本、`tests/logging-scripts.test.ts` 与 `.github/workflows/logging-artifact-verify.yml` | `014` |
+| `017-logging-polyglot-and-k8s` | `v0.3.0` | 规划中 | Python / Go / Java 适配器、Fluent Bit / OTel Collector、Kubernetes DaemonSet 与多主机采集 | `016` |
+| `018-logging-enterprise-backends` | `v0.4.0` | 规划中 | Elasticsearch / OpenSearch / ClickHouse / 云托管日志、.NET / PHP / Rust / 前端受控上报、`systemd/journald` | `017` |
 
 ---
 
