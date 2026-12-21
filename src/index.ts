@@ -21,3 +21,4 @@ export {
   type ResolvedTargetDirectory,
   type TargetResolutionContext,
 } from "./hosts/types.js";
+export { SKILL_KINDS, type SkillKind } from "./schemas/skill.js";

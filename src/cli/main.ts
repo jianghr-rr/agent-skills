@@ -6,6 +6,7 @@ import {
   installSkills,
   listSkills,
   parseScope,
+  parseSkillKind,
   resolveCommandTargets,
   uninstallSkills,
   validateSkills,
@@ -32,10 +33,10 @@ function printHelp(): void {
 命令:
   create <name>       创建新 Skill 骨架（同时在 evals/ 创建评估骨架）
   list                列出 skills/ 下所有 Skill 及安装状态
-  install [names...]  软链接安装到目标目录（默认 codex,claude）
+  install [names...]  软链接安装到目标目录（默认 codex,claude，遇冲突整组中止）
   uninstall [names...] 仅卸载指向本仓库的受管软链接
   validate [names...] 校验 Skill 结构、调用策略同步与版本一致性
-  doctor              只读巡检目标目录中的受管链接、失效链接与冲突
+  doctor              只读巡检目标目录中的受管链接、失效链接、遮蔽与冲突
 
 选项:
   --all               作用于全部 Skill（install / uninstall）
@@ -44,8 +45,12 @@ function printHelp(): void {
   --scope <scope>     作用域：global（默认）或 project
   --project <dir>     目标项目目录（仅与 --scope project 配合使用，默认当前目录）
   --dry-run           仅预览，不写入磁盘
+  --kind <kind>       指定新 Skill 类型：guidance（默认）、audit、scaffold、automation（create）
   --user-invoked      将新 Skill 设为仅人工调用（create）
   --description <txt> 指定新 Skill 描述（create）
+  --skip-validate     安装前跳过静态校验（install）
+  --partial           遇单目标冲突时允许继续安装其他无冲突目标（install）
+  --fail-on-issues    巡检发现失效链接或跨目标问题时返回退出码 1（doctor）
   --json              输出 JSON 格式
   --help              显示帮助
 `);
@@ -70,8 +75,12 @@ function run(): number {
       scope: { type: "string" },
       project: { type: "string" },
       "dry-run": { type: "boolean", default: false },
+      kind: { type: "string" },
       "user-invoked": { type: "boolean", default: false },
       description: { type: "string" },
+      "skip-validate": { type: "boolean", default: false },
+      partial: { type: "boolean", default: false },
+      "fail-on-issues": { type: "boolean", default: false },
       json: { type: "boolean", default: false },
       help: { type: "boolean", default: false },
     },
@@ -94,8 +103,10 @@ function run(): number {
         writeErr("错误: create 命令需要提供 Skill 名称");
         return 1;
       }
+      const kind = parseSkillKind(parsed.values.kind);
       const result = createSkill({
         name,
+        kind,
         description: parsed.values.description,
         userInvoked: parsed.values["user-invoked"],
         dryRun,
@@ -104,7 +115,7 @@ function run(): number {
         writeOut(JSON.stringify(result, null, 2));
       } else {
         writeOut(
-          `${dryRun ? "[dry-run] 计划创建" : "已创建"} Skill "${result.name}" (${result.userInvoked ? "user-invoked" : "model-invoked"}):`,
+          `${dryRun ? "[dry-run] 计划创建" : "已创建"} Skill "${result.name}" (${result.kind}, ${result.userInvoked ? "user-invoked" : "model-invoked"}):`,
         );
         for (const file of result.plannedPaths) {
           writeOut(`  - ${file}`);
@@ -134,7 +145,7 @@ function run(): number {
             .map(([target, state]) => `${target}:${state}`)
             .join(" ");
           writeOut(
-            `- ${item.name} (v${item.version}, ${item.invocation}) [${targetSummary}]${item.parseError ? ` ! ${item.parseError}` : ""}`,
+            `- ${item.name} (v${item.version}, ${item.kind}, ${item.invocation}) [${targetSummary}]${item.parseError ? ` ! ${item.parseError}` : ""}`,
           );
         }
       }
@@ -154,6 +165,8 @@ function run(): number {
         scope,
         projectDir: parsed.values.project,
         dryRun,
+        skipValidate: parsed.values["skip-validate"],
+        allowPartial: parsed.values.partial,
       });
       if (jsonOutput) {
         writeOut(JSON.stringify(result, null, 2));
@@ -249,7 +262,7 @@ function run(): number {
           }
         }
       }
-      return 0;
+      return parsed.values["fail-on-issues"] && report.hasIssues ? 1 : 0;
     }
 
     default:

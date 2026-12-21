@@ -58,6 +58,7 @@ describe("tier-1 skill validator", () => {
     fs.mkdirSync(path.join(dir, "evals"), { recursive: true });
     fs.writeFileSync(path.join(dir, "evals", "evals.json"), "{}", "utf8");
 
+    fs.mkdirSync(path.join(dir, "scripts"), { recursive: true });
     fs.writeFileSync(path.join(dir, "scripts", "helper.ts"), "export const x = 1;\n", "utf8");
     fs.writeFileSync(
       path.join(dir, "scripts", "runner.mjs"),
