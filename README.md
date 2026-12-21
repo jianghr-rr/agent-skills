@@ -1,75 +1,84 @@
 # agent-skills
 
-独立的个人 Agent Skills 工程化仓库，用于长期研发、测试、评估、管理与分发跨项目复用的通用 Skills，遵循 [Agent Skills 开放规范](https://agentskills.io)，面向 **OpenAI Codex**、**Anthropic Claude Code** 与 **Google Antigravity** 三端兼容。
+跨项目复用的通用 Agent Skills 仓库，基于 [Agent Skills 规范](https://agentskills.io)，一份源码同时给 OpenAI Codex、Claude Code 和 Google Antigravity 使用。
 
-> **当前状态**：**v2 工程化升级（M1–M6 / Feature `008`–`013`）已全部完成验收**——具备三端多宿主适配（Codex / Claude Code / Google Antigravity）、三阶段原子生命周期 CLI、强化版三层质量门禁与自动化版本同步闭环，`skills/frontend-init/` **v0.4.0** 已完成最小兼容迁移与隔离回归验证，详见 [实施路线](docs/roadmap.md)。
+## Skills
 
-## 可用 Skills
+| 名称 | 版本 | 说明 |
+| --- | --- | --- |
+| [frontend-init](skills/frontend-init/SKILL.md) | `0.4.0` | React / Vue 前端项目初始化（`create`）、工程审计（`audit`）与增量改进（`enhance`） |
 
-| Skill | 当前版本 | 用途 | 状态 |
-| --- | --- | --- | --- |
-| [frontend-init](skills/frontend-init/SKILL.md) | `v0.4.0` | React / Vue 通用前端项目初始化（`create`）、只读工程审计（`audit`）与受控增量改进（`enhance`），覆盖 W01–W08 与 G01–G10 | 可用（L1/L2 全通过；L3/L4 状态见 [就绪报告](evals/frontend-init/reports/0.4.0-readiness.md)） |
+## 使用
 
-## 快速开始与生命周期命令
-
-前置要求：Node.js `>= 22.13`、`pnpm`。
+需要 Node.js `>= 22.13` 和 `pnpm`。
 
 ```bash
 pnpm install
-pnpm verify                          # 依次执行 Biome、tsc、Vitest、构建与 Skill 静态校验
+pnpm verify
 ```
 
-### 当前已可用的生命周期命令
+### 安装与卸载
+
+Skill 通过软链接安装到宿主目录，默认目标是 `codex` 和 `claude`。遇到冲突不会覆盖已有文件，卸载也只移除指向本仓库的链接。
 
 ```bash
-pnpm skills:list                                        # 列出 skills/ 下所有 Skill 及各目标安装状态
-pnpm skills:create <name>                               # 创建新 Skill 骨架及独立 evals/<name>/ 评估骨架
-pnpm skills:install <name>                              # 软链接安装（默认目标：codex,claude）
-pnpm skills:install <name> --target antigravity         # 安装到 Google Antigravity (~/.gemini/config/skills/)
-pnpm skills:install <name> --all-targets                # 一次安装到三一等宿主（codex,claude,antigravity）
-pnpm skills:install <name> --scope project --project <dir> --all-targets  # 项目级安装（同路径自动去重）
-pnpm skills:install --all                               # 批量幂等安装全部通用 Skill（支持 --dry-run）
-pnpm skills:uninstall <name>                            # 仅移除确认归属本仓的受管软链接（绝不删用户目录）
-pnpm skills:validate [name]                             # 执行 Tier 1 静态校验（支持 --strict 严格模式）
-pnpm skills:doctor                                      # 只读巡检 codex/claude/antigravity/agents 链接、遮蔽与冲突（支持 --fail-on-issues）
-pnpm skills:version-sync [name]                         # 将 package.json 版本同步至 SKILL.md 与 evals.json（支持 --check / --dry-run）
+# 查看仓库内的 Skill 与各宿主安装状态
+pnpm skills:list
+
+# 安装（默认目标：codex,claude）
+pnpm skills:install frontend-init
+pnpm skills:install frontend-init --target antigravity
+pnpm skills:install frontend-init --all-targets
+pnpm skills:install --all --dry-run
+
+# 安装到指定项目目录（同路径自动去重）
+pnpm skills:install frontend-init --scope project --project <dir> --all-targets
+
+# 卸载
+pnpm skills:uninstall frontend-init
+pnpm skills:uninstall frontend-init --all-targets
 ```
 
-> **三端安装支持说明**：CLI 已完整支持 `codex`（`~/.codex/skills/`）、`claude`（`~/.claude/skills/`）、`antigravity`（`~/.gemini/config/skills/`）与跨工具共享目录 `agents`（`~/.agents/skills/`），并支持 `--all-targets` 与 `--scope project` 同路径去重；默认目标继续保持 `codex,claude` 向后兼容，详见 [多宿主兼容性矩阵](docs/host-compatibility.md)。
+支持的安装目标：
 
-## 核心原则
+| Target | 全局目录 |
+| --- | --- |
+| `codex` | `~/.codex/skills/` |
+| `claude` | `~/.claude/skills/` |
+| `antigravity` | `~/.gemini/config/skills/` |
+| `agents` | `~/.agents/skills/` |
 
-1. **单一权威源码**：每个对外 Skill 唯一维护于扁平目录 `skills/<name>/`，绝不按宿主复制维护多套副本。
-2. **产品与研发工具严格隔离**：`skills/` 仅放对外通用 Skill；本仓开发专用 `speckit-*` 隔离在 `.agents/skills/` 与 `.claude/skills/`，绝不软链至全局。
-3. **可移植与依赖解耦**：零绝对路径、零业务私有知识、零外部运行时依赖（自包含 ESM `.mjs`）。
-4. **无损安全底线**：本地安装幂等且拒写冲突，卸载仅移除受管目标，所有测试运行于隔离临时 `HOME`。
-5. **诚实的三层质量保障**：严格区分确定性静态测试（Tier 1）、隔离生成物验证（Tier 2）与模型行为评估（Tier 3）。
+`--all-targets` 对应 `codex`、`claude`、`antigravity` 三个宿主。各宿主差异见 [多宿主兼容性](docs/host-compatibility.md)。
 
-## 目录边界
+### 开发与校验
 
-- `skills/`：对外分发的通用 Skill 产品（纯运行时包）。
-- `.agents/skills/`、`.claude/skills/`：仅用于开发和维护本仓库的工具型 Skill（`speckit-*`）。
-- `evals/`：与 Skill 运行时包分离的模型行为评估用例。
-- `src/`、`tests/`、`fixtures/`：仓库生命周期 CLI、静态校验器与确定性隔离测试。
-- `docs/`、`specs/`、`.specify/`：长期架构与规范文档、Spec Kit 实施规格与工程宪章。
+```bash
+pnpm skills:create <name>          # 创建新 Skill 及 evals/<name>/ 骨架（支持 --kind）
+pnpm skills:validate [name]        # 静态校验（支持 --strict）
+pnpm skills:doctor                 # 检查链接状态、冲突与高优先级目录遮蔽
+pnpm skills:version-sync [name]    # 将 package.json 版本同步到 SKILL.md 和 evals.json
+pnpm verify                        # 运行 Biome、tsc、测试、构建、严格校验与仓库完整性检查
+```
 
-## 文档导航
+## 目录结构
 
-- [项目宪章（v1.1.0）](.specify/memory/constitution.md) · [三端 Agent 协作规范](AGENTS.md)
-- [总体架构与技术设计](docs/architecture.md)
-- [多宿主兼容性矩阵（Codex / Claude Code / Antigravity）](docs/host-compatibility.md)
-- [分阶段实施路线与验收标准](docs/roadmap.md)
-- [Skill 编写规范与质量标准](docs/skill-authoring.md)
-- [新增通用 Skill 标准开发手册（New Skill Playbook）](docs/new-skill-playbook.md)
-- [协作、Hooks、Changesets 与 Spec Kit 规范](docs/Contributing.md)
-- [Spec Kit 隔离环境说明](tools/spec-kit/README.md)
-- 架构决策记录（ADR）：
-  - [ADR-0001：扁平 `skills/` 目录组织](docs/adr/0001-flat-skills-layout.md)
-  - [ADR-0002：每 Skill 独立版本与运行时依赖解耦](docs/adr/0002-per-skill-versioning-and-runtime-decoupling.md)
-  - [ADR-0003：安全软链接生命周期与安装目标](docs/adr/0003-safe-symlink-lifecycle-and-targets.md)
-  - [ADR-0004：评估资产分离与三层质量保障](docs/adr/0004-evals-separation-and-three-tier-qa.md)
-  - [ADR-0005：轻量级多宿主适配器与 Google Antigravity 集成策略](docs/adr/0005-multi-host-adapter-and-antigravity-support.md)
-  - [ADR-0006：Spec Kit 三端共存与多 Feature 并行隔离规范](docs/adr/0006-speckit-three-host-coexistence-and-parallel-features.md)
+```text
+skills/           对外分发的通用 Skill，每个目录可独立运行，不依赖本仓 node_modules
+evals/            行为评估用例与报告，不随 Skill 运行时分发
+src/              生命周期 CLI、宿主适配与静态校验器
+tests/            单元测试与隔离环境集成测试（不触碰真实用户目录）
+docs/             架构、规范、路线与 ADR
+specs/            Spec Kit 功能规格与实施记录
+.agents/ .claude/ 仅用于开发本仓库的 speckit-* 工具 Skill，不对外安装
+```
+
+## 文档
+
+- [协作规范 (AGENTS.md)](AGENTS.md) · [项目宪章](.specify/memory/constitution.md)
+- [架构设计](docs/architecture.md) · [架构决策 (ADR)](docs/adr/)
+- [多宿主兼容性](docs/host-compatibility.md) · [实施路线](docs/roadmap.md)
+- [Skill 编写规范](docs/skill-authoring.md) · [新增 Skill 手册](docs/new-skill-playbook.md)
+- [开发与发布说明](docs/Contributing.md) · [Spec Kit 环境](tools/spec-kit/README.md)
 
 ## License
 
