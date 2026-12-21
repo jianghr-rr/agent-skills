@@ -104,7 +104,7 @@ agent-skills/
 | `pnpm skills:uninstall [names... \| --all]` | 仅移除确认指向本仓 `skills/<name>` 的受管链接及失效受管链接；支持 `--target`、`--dry-run`、`--json` | M2（`009`）：支持 `antigravity` 与 `--scope project` |
 | `pnpm skills:validate [name...]` | 执行 Tier 1 静态结构、策略同步、链接、绝对路径、密钥、脚本与 evals 校验；支持 `--json` | M4（`011`）：补齐 `--strict`、全文本扫描、孤儿目录与内部软链拦截、跨宿主语法警告 |
 | `pnpm skills:doctor` | 默认只读巡检 `codex,claude,agents` 中的受管/失效/外部链接与跨目标重复；支持 `--target`、`--json` | M2–M3（`009`/`010`）：纳入 `antigravity`、优先级遮蔽诊断与 `--fail-on-issues` 非零退出码 |
-| `pnpm skills:version-sync` | 尚未实现 | M5（`012`）：在 `changeset:version` 后自动同步 `package.json` → `SKILL.md` / `evals.json` 版本 |
+| `pnpm skills:version-sync [name...]` | 以 `package.json` 为唯一版本源同步 `SKILL.md` `metadata.version` 与 `evals.json`（支持 `--dry-run`、`--check`、`--no-sync-evals`、`--json`），已串联进 `pnpm changeset:version` | 已落地（M5 / `012`） |
 
 ### 5.2 所有权判定与安全底线
 

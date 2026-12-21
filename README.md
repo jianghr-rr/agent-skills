@@ -30,8 +30,9 @@ pnpm skills:install <name> --all-targets                # 一次安装到三一�
 pnpm skills:install <name> --scope project --project <dir> --all-targets  # 项目级安装（同路径自动去重）
 pnpm skills:install --all                               # 批量幂等安装全部通用 Skill（支持 --dry-run）
 pnpm skills:uninstall <name>                            # 仅移除确认归属本仓的受管软链接（绝不删用户目录）
-pnpm skills:validate [name]                             # 执行 Tier 1 静态校验（结构、策略同步、路径、密钥、版本）
-pnpm skills:doctor                                      # 只读巡检 codex/claude/antigravity/agents 链接与冲突
+pnpm skills:validate [name]                             # 执行 Tier 1 静态校验（支持 --strict 严格模式）
+pnpm skills:doctor                                      # 只读巡检 codex/claude/antigravity/agents 链接、遮蔽与冲突（支持 --fail-on-issues）
+pnpm skills:version-sync [name]                         # 将 package.json 版本同步至 SKILL.md 与 evals.json（支持 --check / --dry-run）
 ```
 
 > **三端安装支持说明**：CLI 已完整支持 `codex`（`~/.codex/skills/`）、`claude`（`~/.claude/skills/`）、`antigravity`（`~/.gemini/config/skills/`）与跨工具共享目录 `agents`（`~/.agents/skills/`），并支持 `--all-targets` 与 `--scope project` 同路径去重；默认目标继续保持 `codex,claude` 向后兼容，详见 [多宿主兼容性矩阵](docs/host-compatibility.md)。

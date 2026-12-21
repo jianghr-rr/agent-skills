@@ -8,6 +8,7 @@ import {
   parseScope,
   parseSkillKind,
   resolveCommandTargets,
+  syncSkillVersions,
   uninstallSkills,
   validateSkills,
 } from "./commands.js";
@@ -37,6 +38,7 @@ function printHelp(): void {
   uninstall [names...] 仅卸载指向本仓库的受管软链接
   validate [names...] 校验 Skill 结构、调用策略同步与版本一致性
   doctor              只读巡检目标目录中的受管链接、失效链接、遮蔽与冲突
+  version-sync [names...] 将 package.json 版本同步至 SKILL.md 与 evals.json
 
 选项:
   --all               作用于全部 Skill（install / uninstall）
@@ -52,6 +54,8 @@ function printHelp(): void {
   --partial           遇单目标冲突时允许继续安装其他无冲突目标（install）
   --strict            严格模式：任何 warning 均视为校验失败（validate）
   --fail-on-issues    巡检发现失效链接或跨目标问题时返回退出码 1（doctor）
+  --check             只读检查是否存在版本漂移，失步时返回退出码 1（version-sync）
+  --no-sync-evals     仅同步 SKILL.md，不修改 evals/<name>/evals.json（version-sync）
   --json              输出 JSON 格式
   --help              显示帮助
 `);
@@ -83,6 +87,8 @@ function run(): number {
       partial: { type: "boolean", default: false },
       strict: { type: "boolean", default: false },
       "fail-on-issues": { type: "boolean", default: false },
+      check: { type: "boolean", default: false },
+      "no-sync-evals": { type: "boolean", default: false },
       json: { type: "boolean", default: false },
       help: { type: "boolean", default: false },
     },
@@ -268,6 +274,30 @@ function run(): number {
         }
       }
       return parsed.values["fail-on-issues"] && report.hasIssues ? 1 : 0;
+    }
+
+    case "version-sync": {
+      const result = syncSkillVersions({
+        names: positionals,
+        dryRun,
+        check: parsed.values.check,
+        syncEvals: !parsed.values["no-sync-evals"],
+      });
+      if (jsonOutput) {
+        writeOut(JSON.stringify(result, null, 2));
+      } else if (result.actions.length === 0) {
+        writeOut("当前 skills/ 目录尚无待同步 Skill。");
+      } else {
+        for (const action of result.actions) {
+          const changedParts = [
+            action.skillMdChanged ? "SKILL.md" : null,
+            action.evalsChanged ? "evals.json" : null,
+          ].filter(Boolean);
+          const suffix = changedParts.length > 0 ? ` (${changedParts.join(", ")})` : "";
+          writeOut(`[${action.status}] ${action.skill} -> v${action.version}${suffix}`);
+        }
+      }
+      return result.inSync ? 0 : 1;
     }
 
     default:

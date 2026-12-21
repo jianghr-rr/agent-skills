@@ -55,13 +55,20 @@ pnpm audit                       # 检查依赖高危安全漏洞（--audit-leve
 
 > 自动化测试严禁读写用户真实的 `~/.codex/skills/`、`~/.claude/skills/`、`~/.agents/skills/`、`~/.gemini/config/skills/` 或 `~/.gemini/config/skills.json`，必须在临时隔离目录中执行。
 
-## 版本管理（Changesets）
+## 版本管理、回滚与独立分发（Changesets）
 
-- 每个对外 Skill 位于 `skills/<name>/`，由 `pnpm-workspace.yaml`（`packages: ["skills/*"]`）配合 Changesets 独立管理语义化版本与 `CHANGELOG.md`。
-- **变更纪律**：
+- 每个对外 Skill 位于 `skills/<name>/`，由 `pnpm-workspace.yaml`（`packages: ["skills/*"]`）配合 Changesets 独立管理语义化版本与 `CHANGELOG.md`，以 `skills/<name>/package.json` 的 `version` 为唯一权威版本源。
+- **标准升版闭环**：
   1. 变更 Skill 行为时运行 `pnpm changeset` 生成变更单；
-  2. 发版时统一通过 `pnpm changeset:version` 消费变更单，**严禁手工修改 `package.json` 版本号而将未消费的 `.changeset/*.md` 遗留在仓库中**；
-  3. 同步更新 `SKILL.md` 的 `metadata.version` 与 `evals/<name>/evals.json` 版本，并运行 `pnpm skills:validate` 确认版本完全一致（自动版本同步脚本 `pnpm skills:version-sync` 规划于 M5 / Feature `012`）。
+  2. 发版时运行 `pnpm changeset:version`：自动消费 `.changeset/*.md`、更新 `package.json` 与 `CHANGELOG.md`，并自动串联执行 `pnpm skills:version-sync` 同步 `SKILL.md` `metadata.version` 与 `evals/<name>/evals.json` 版本；
+  3. 运行 `pnpm verify` 确认严格校验与仓级完整性全通过。
+  - **严禁手工修改 `package.json` 版本号而将未消费的 `.changeset/*.md` 遗留在仓库中**；日常核查可运行 `pnpm skills:version-sync -- --check`。
+- **版本回滚策略**：
+  - 软链接安装无隐式数据库或缓存状态，本地回滚只需 `git checkout <commit-or-tag>` 或 `git revert <release-commit>` 后重跑 `pnpm verify` 与 `pnpm skills:doctor` 即可无损恢复。
+- **独立分发适配原则（当前不直接对外发布）**：
+  - **本地软链接**：`pnpm skills:install <name> --all-targets`（或按需 `--scope project`），`git pull` 即实时同步；
+  - **`skills.sh`（`npx skills add`）**：依托扁平自包含 `skills/<name>/` 目录天然兼容；
+  - **离线目录 / Release 归档**：直接分发纯净的 `skills/<name>/` 目录（不含仓库根 `evals/` 与管理仓 `node_modules`），脱离本仓库即可独立运行。
 
 ## 编写新 Skill 必读
 

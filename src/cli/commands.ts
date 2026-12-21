@@ -44,3 +44,10 @@ export {
   type ValidationIssue,
   validateSkills,
 } from "../lifecycle/validate.js";
+export {
+  syncSkillVersions,
+  type VersionSyncAction,
+  type VersionSyncOptions,
+  type VersionSyncResult,
+  type VersionSyncStatus,
+} from "../lifecycle/version-sync.js";
