@@ -85,6 +85,6 @@ Codex 与 Claude Code 的调用开关必须严格同步，由 `pnpm skills:valid
 
 | 层级 | 定义 | 是否在每次 PR 阻断 | 说明 |
 | --- | --- | --- | --- |
-| **Tier 1** | 确定性静态校验与单元/集成测试 | **是**（`ci.yml`） | 零 Token 消耗、可完全复现 |
-| **Tier 2** | 生成物验证（隔离环境生成 → 移除 Skill → 跑目标门禁） | 对应 Skill 变更 / 按需（`skill-artifact-verify.yml`） | 面向 `scaffold` / `automation` 类 Skill |
-| **Tier 3** | 模型行为评估（`evals/<name>/evals.json`） | 否（发版前 / 按需） | 严格区分用例存在 / Schema 通过 / 真实三端模型实测通过 |
+| **Tier 1** | 确定性静态校验与单元/集成测试（含 `--strict` 与 `pnpm check:repo`） | **是**（`ci.yml`） | 零 Token 消耗、可完全复现 |
+| **Tier 2** | 生成物验证（隔离环境生成 → 移除 Skill → 跑目标门禁） | 对应 Skill PR 自动触发 / 按需（`skill-artifact-verify.yml`） | 面向 `scaffold` / `automation` 类 Skill |
+| **Tier 3** | 模型行为评估（详见 [evals/README.md](../evals/README.md) 与 [评估报告模板](../evals/REPORT_TEMPLATE.md)） | 否（发版前 / 按需） | 严格区分 `cases-defined` / `schema-valid` / `host-evaluated` |

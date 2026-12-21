@@ -50,6 +50,7 @@ function printHelp(): void {
   --description <txt> 指定新 Skill 描述（create）
   --skip-validate     安装前跳过静态校验（install）
   --partial           遇单目标冲突时允许继续安装其他无冲突目标（install）
+  --strict            严格模式：任何 warning 均视为校验失败（validate）
   --fail-on-issues    巡检发现失效链接或跨目标问题时返回退出码 1（doctor）
   --json              输出 JSON 格式
   --help              显示帮助
@@ -80,6 +81,7 @@ function run(): number {
       description: { type: "string" },
       "skip-validate": { type: "boolean", default: false },
       partial: { type: "boolean", default: false },
+      strict: { type: "boolean", default: false },
       "fail-on-issues": { type: "boolean", default: false },
       json: { type: "boolean", default: false },
       help: { type: "boolean", default: false },
@@ -213,7 +215,10 @@ function run(): number {
     }
 
     case "validate": {
-      const result = validateSkills({ names: positionals });
+      const result = validateSkills({
+        names: positionals,
+        strict: parsed.values.strict,
+      });
       if (jsonOutput) {
         writeOut(JSON.stringify(result, null, 2));
       } else if (result.checkedSkills.length === 0) {
@@ -226,7 +231,7 @@ function run(): number {
           );
         }
         writeOut(
-          `校验完成：共 ${result.checkedSkills.length} 个 Skill，${result.issues.filter((i) => i.severity === "error").length} 个错误，${result.issues.filter((i) => i.severity === "warning").length} 个警告。`,
+          `校验完成${result.strict ? " (strict)" : ""}：共 ${result.checkedSkills.length} 个 Skill，${result.issues.filter((i) => i.severity === "error").length} 个错误，${result.issues.filter((i) => i.severity === "warning").length} 个警告。`,
         );
       }
       return result.ok ? 0 : 1;

@@ -2,7 +2,7 @@
 
 > **当前进度（2026-12-21）**：
 > - **v1 历史基线（Phase 0–5C）**：主流程全部完成，`skills/frontend-init/` 已交付至 **v0.4.0**。
-> - **v2 工程化升级（M1–M6）**：Phase 0 架构审计、**M1（Feature `008`）**、**M2（Feature `009`）** 与 **M3（Feature `010`：生命周期事务安全与 Skill 类型模板）均已完成验收**（见 [v2 升级设计包](v2-upgrade/04-speckit-and-roadmap.md)）；下一步进入 **M4（Feature `011`：质量保障三层门禁与 CI 升级）**。
+> - **v2 工程化升级（M1–M6）**：Phase 0 架构审计与 **M1–M4（Feature `008`–`011`）均已完成验收**（见 [v2 升级设计包](v2-upgrade/04-speckit-and-roadmap.md)）；下一步进入 **M5（Feature `012`：版本管理与 Changesets 同步闭环）**。
 
 ---
 
@@ -16,7 +16,7 @@
 | **M1 · 项目治理与文档去漂移** | `008-repo-governance-and-docs` | 已完成 | 宪章 `v1.1.0`、`docs/host-compatibility.md`、转正 `ADR-0005/0006`、更新 `AGENTS.md`/`README.md`/`docs/architecture.md`/`docs/roadmap.md`/`docs/Contributing.md`/`tools/spec-kit/README.md` | M0 | 全仓文档零漂移、零相对断链；`AGENTS.md < 6 KB` 且 `CLAUDE.md` 软链完好；`src/`/`skills/`/`tests/`/`ADR-0001..0004` 零改动；`pnpm verify` 与 `./specifyw integration status` 全绿 |
 | **M2 · 多宿主基础架构** | `009-multi-host-architecture` | 已完成 | Antigravity 目录软链零触碰实证、`src/hosts/`、`src/core/discovery.ts`、`--target antigravity`、`--all-targets`、`--scope global\|project` 及同路径去重与管理仓自保拦截 | M1 | 隔离 `HOME` + 临时项目目录测试覆盖 4 目标与同路径去重；Antigravity 实证回填 `docs/host-compatibility.md`；默认目标向后兼容 |
 | **M3 · 生命周期安全与模板** | `010-lifecycle-safety-and-templates` | 已完成 | 拆分 `src/lifecycle/`、安装前校验 + 两阶段预检 + 失败原子回滚 + Windows `junction`、`create --kind` + `yaml.stringify` + 去 `.gitkeep`、`doctor` Antigravity 遮蔽检测与 `--fail-on-issues`、更新 `docs/skill-authoring.md` | M2 | 模拟多宿主部分冲突与中途 I/O 异常回滚单测通过；4 类 `--kind` 骨架零 `.gitkeep` 且零警告通过校验；零破坏真实目录 |
-| **M4 · 质量门禁与 CI 升级** | `011-quality-gates-and-ci` | 待启动 | 校验器全文本扫描/孤儿目录/内部软链/全目录脚本/禁外部运行时依赖/`--strict`/跨宿主语法警告；`ci.yml` 补齐依赖审计/文档断链/Spec Kit 清单；`skill-artifact-verify.yml` PR 路径自动触发与通用 Tier 2 契约；Tier 3 评估协议模板 | M3 | 正/反例夹具覆盖全部新增规则（含 `.conf`/`.ts`/`.vue` 密钥与绝对路径拦截）；`pnpm verify` 含 `--strict` 全绿 |
+| **M4 · 质量门禁与 CI 升级** | `011-quality-gates-and-ci` | 已完成 | 校验器全文本扫描/孤儿目录/内部软链/`**/scripts/**` 检查/禁外部运行时依赖/`--strict`/单宿主语法检测；`scripts/check-repo-integrity.mjs`（文档断链/Spec Kit SHA-256/密钥）接入 `ci.yml` 与 `pnpm audit`；`skill-artifact-verify.yml` PR 路径自动触发；`evals/README.md` 与 `REPORT_TEMPLATE.md` | M3 | 正/反例夹具覆盖全部新增规则（含 `.conf`/`.ts`/`.vue` 密钥与绝对路径拦截）；`validate --strict`、`check:repo` 与全量测试通过 |
 | **M5 · 版本与分发闭环** | `012-versioning-and-distribution` | 待启动 | 清理 3 份已手工发版的历史 `frontend-init` changeset；`src/lifecycle/version-sync.ts` 与 `pnpm skills:version-sync` 串联 `changeset:version`；完善发版/回滚/独立分发指南 | M4 | 隔离仓测试 `changeset:version` + `version-sync` 自动同步 `package.json`、`SKILL.md`、`evals.json` 且零重复 CHANGELOG |
 | **M6 · 存量迁移与新 Skill 就绪** | `013-frontend-init-compat-and-readiness` | 待启动 | `frontend-init` 最小兼容迁移（不扩业务）、四级跨宿主验收与三端实测/Tier 3 报告归档、新 Skill 标准清单与后续 `logging` 启动准备（不进入 `logging` 正式开发） | M4、M5 | `frontend-init` 既有单测 + Tier 2 三适配器回归通过；`validate --strict` 0 错误 0 警告；三端实测与未验证项如实记录 |
 

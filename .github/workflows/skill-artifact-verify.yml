@@ -1,9 +1,15 @@
 name: Skill Artifact Verify (Tier 2)
 
 # Tier 2 生成物验证与 Tier 1 严格分离：
-# 在无本仓依赖的隔离临时目录验证 frontend-init 三套适配器的真实上游创建、依赖安装、边界、类型、构建与产物检查。
+# 在无本仓依赖的隔离临时目录验证脚手架类 Skill 的真实上游创建、依赖安装、边界、类型、构建与产物检查。
+# 扩展契约：未来新增 scaffold / automation Skill 时，按相同模式追加独立 path-filtered job（隔离临时目录生成 -> 脱离 Skill -> 执行目标工程自身门禁）。
 
 on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "skills/frontend-init/**"
+      - ".github/workflows/skill-artifact-verify.yml"
   workflow_dispatch:
     inputs:
       adapter:
@@ -20,9 +26,13 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: tier2-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   verify-adapter:
-    name: Tier 2 (${{ matrix.id }})
+    name: Tier 2 frontend-init (${{ matrix.id }})
     runs-on: ubuntu-latest
     timeout-minutes: 15
     strategy:
@@ -48,7 +58,8 @@ jobs:
       - name: Check adapter selection
         id: guard
         run: |
-          if [ "${{ inputs.adapter }}" = "all" ] || [ "${{ inputs.adapter }}" = "${{ matrix.id }}" ]; then
+          SELECTED="${{ inputs.adapter }}"
+          if [ -z "$SELECTED" ] || [ "$SELECTED" = "all" ] || [ "$SELECTED" = "${{ matrix.id }}" ]; then
             echo "run=true" >> "$GITHUB_OUTPUT"
           else
             echo "run=false" >> "$GITHUB_OUTPUT"

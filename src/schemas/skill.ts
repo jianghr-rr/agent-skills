@@ -57,6 +57,7 @@ export const skillFrontmatterSchema = z
     compatibility: z.string().trim().max(500).optional(),
     "allowed-tools": z.union([z.string(), z.array(z.string())]).optional(),
     "disable-model-invocation": z.boolean().optional(),
+    "disable-slash-command": z.boolean().optional(),
     metadata: skillMetadataSchema.optional(),
   })
   .passthrough();

@@ -43,13 +43,14 @@ lefthook install
 ## 日常质量门禁
 
 ```bash
-pnpm check            # Biome 格式、Lint 与 import 排序（只读）
-pnpm typecheck        # TypeScript 严格类型检查
-pnpm test             # Vitest 单元测试与隔离环境集成测试
-pnpm build            # 编译管理 CLI 到 dist/
-pnpm skills:validate  # Tier 1 静态校验（结构、策略同步、链接、绝对路径、密钥、脚本、版本）
-pnpm verify           # 依次执行 check -> typecheck -> test -> build -> validate
-pnpm audit            # 检查依赖高危安全漏洞（--audit-level=high）
+pnpm check                       # Biome 格式、Lint 与 import 排序（只读）
+pnpm typecheck                   # TypeScript 严格类型检查
+pnpm test                        # Vitest 单元测试与隔离环境集成测试
+pnpm build                       # 编译管理 CLI 到 dist/
+pnpm skills:validate -- --strict # Tier 1 严格静态校验（警告亦阻断）
+pnpm check:repo                  # 仓级完整性检查（文档断链、Spec Kit 清单 SHA-256、仓级密钥扫描）
+pnpm verify                      # 依次执行 check -> typecheck -> test -> build -> validate --strict -> check:repo
+pnpm audit                       # 检查依赖高危安全漏洞（--audit-level=high）
 ```
 
 > 自动化测试严禁读写用户真实的 `~/.codex/skills/`、`~/.claude/skills/`、`~/.agents/skills/`、`~/.gemini/config/skills/` 或 `~/.gemini/config/skills.json`，必须在临时隔离目录中执行。

@@ -9,6 +9,7 @@ export type { ValidationIssue };
 
 export interface ValidateSkillsOptions extends Partial<RepoContext> {
   names?: string[];
+  strict?: boolean;
 }
 
 export type ValidateSkillsResult = ValidateResult;
@@ -18,5 +19,6 @@ export function validateSkills(options: ValidateSkillsOptions = {}): ValidateSki
   return validateSkillRepository({
     repoRoot: ctx.repoRoot,
     names: options.names,
+    strict: options.strict,
   });
 }
