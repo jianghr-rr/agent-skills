@@ -1,0 +1,76 @@
+// Grafana Alloy 采集与过滤参考配置
+// 安全边界：
+// - 仅通过受限只读 socket-proxy 发现容器与拉取日志，绝不直接挂载 docker.sock。
+// - 按字面值精确匹配单一目标容器；不采集日志栈自身或同机无关容器。
+// - 下游原样保留 JSON 正文，敏感字段必须在应用源头脱敏（LG07）。
+// - 仅保留 service_name 与 environment 两个低基数流标签，禁止把 traceId/release/容器 ID 设为标签。
+
+logging {
+  level  = "info"
+  format = "json"
+}
+
+discovery.docker "local" {
+  host             = sys.env("DOCKER_PROXY_URL")
+  refresh_interval = "5s"
+}
+
+discovery.relabel "target_app" {
+  targets = discovery.docker.local.targets
+
+  // 字面量精确比较含前导斜杠的 Docker 容器名，避免正则元字符扩大采集范围
+  rule {
+    target_label = "__tmp_expected_name"
+    replacement  = "/" + sys.env("TARGET_CONTAINER_NAME")
+  }
+  rule {
+    source_labels = ["__meta_docker_container_name"]
+    target_label  = "__tmp_expected_name"
+    action        = "keepequal"
+  }
+}
+
+loki.source.docker "app" {
+  host    = sys.env("DOCKER_PROXY_URL")
+  targets = discovery.relabel.target_app.output
+  labels = {
+    service_name = sys.env("SERVICE_NAME"),
+    environment  = sys.env("LOG_ENVIRONMENT"),
+  }
+  forward_to = [loki.process.filter_app_json.receiver]
+}
+
+loki.process "filter_app_json" {
+  forward_to = [loki.write.local_loki.receiver]
+
+  // 1. 解析 JSON 并直接丢弃非 JSON 第三方噪声行（不回显被丢弃原文）
+  stage.json {
+    expressions = {
+      event = "event",
+    }
+    drop_malformed = true
+  }
+
+  // 2. 拦截常见开发态登录预览事件，防止误入生产集中存储
+  stage.template {
+    source   = "dev_preview_check"
+    template = "{{ if or (eq .event \"login_link_preview\") (eq .event \"magic_link_dev_preview\") }}drop{{ else }}ok{{ end }}"
+  }
+
+  stage.drop {
+    source              = "dev_preview_check"
+    value               = "drop"
+    drop_counter_reason = "blocked_dev_preview"
+  }
+
+  // 3. 强制收口为低基数静态标签
+  stage.label_keep {
+    values = ["service_name", "environment"]
+  }
+}
+
+loki.write "local_loki" {
+  endpoint {
+    url = "http://loki:3100/loki/api/v1/push"
+  }
+}
