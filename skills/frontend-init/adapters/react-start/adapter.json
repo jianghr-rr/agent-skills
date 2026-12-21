@@ -6,7 +6,7 @@
   "forbiddenPatterns": ["from \"vue\"", "from 'vue'", "vue-router", "@oryxjs/", ".oryxjs"],
   "scriptsToAdd": {
     "check:boundaries": "node scripts/check-boundaries.mjs",
-    "check:dist": "node scripts/check-dist.mjs",
+    "check:dist": "node scripts/check-dist.mjs --dist-dir=dist/client --ssr-client",
     "release:rehearse": "node scripts/release-rehearse.mjs"
   },
   "policyOverrides": {

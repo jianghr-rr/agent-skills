@@ -90,9 +90,10 @@ export function checkDist(projectRoot, options = {}) {
     };
   }
 
+  const ssrClient = Boolean(options.ssrClient);
   const indexHtmlPath = path.join(distDir, "index.html");
-  if (!fs.existsSync(indexHtmlPath)) {
-    errors.push("缺少 dist/index.html 入口文件");
+  if (!ssrClient && !fs.existsSync(indexHtmlPath)) {
+    errors.push("缺少 dist/index.html 入口文件（若为 SSR 客户端目录请传 --ssr-client）");
   }
 
   const fileRecords = [];
@@ -121,7 +122,7 @@ export function checkDist(projectRoot, options = {}) {
   let initialCssGzipBytes = 0;
   const counted = new Set();
 
-  if (fs.existsSync(indexHtmlPath)) {
+  if (!ssrClient && fs.existsSync(indexHtmlPath)) {
     const html = fs.readFileSync(indexHtmlPath, "utf8");
     const refs = parseInitialAssetsFromHtml(html);
     for (const ref of refs) {
@@ -136,6 +137,17 @@ export function checkDist(projectRoot, options = {}) {
         initialJsGzipBytes += gzipped;
       } else if (normalizedRel.endsWith(".css")) {
         initialCssGzipBytes += gzipped;
+      }
+    }
+  } else if (ssrClient) {
+    for (const full of allFiles) {
+      const rel = path.relative(distDir, full).replaceAll(path.sep, "/");
+      if (!/\.(js|mjs|css)$/.test(rel)) continue;
+      const gzipped = zlib.gzipSync(fs.readFileSync(full), { level: 9 }).byteLength;
+      if (rel.endsWith(".css")) {
+        initialCssGzipBytes += gzipped;
+      } else {
+        initialJsGzipBytes += gzipped;
       }
     }
   }
@@ -191,6 +203,7 @@ if (isMain) {
   const distDirFlag = args.find((arg) => arg.startsWith("--dist-dir="));
   const result = checkDist(path.resolve(rootArg ?? process.cwd()), {
     distDir: distDirFlag ? distDirFlag.slice("--dist-dir=".length) : undefined,
+    ssrClient: args.includes("--ssr-client"),
     sentinels: sentinelFlag ? sentinelFlag.slice("--sentinels=".length).split(",") : undefined,
     writeManifest: !args.includes("--no-write-manifest"),
   });

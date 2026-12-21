@@ -3,6 +3,8 @@
   "framework": "react",
   "preset": "spa",
   "templateFiles": [
+    "src/App.tsx",
+    "src/app/ErrorBoundary.tsx",
     "src/app/theme.ts",
     "src/features/sample/index.ts",
     "src/features/sample/SampleCard.tsx",

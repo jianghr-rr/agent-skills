@@ -43,7 +43,7 @@ jobs:
             framework: react
             preset: web
             typecheck: "pnpm exec tsc --noEmit"
-            check_dist: "false"
+            check_dist: "true"
     steps:
       - name: Check adapter selection
         id: guard

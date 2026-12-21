@@ -3,6 +3,7 @@
   "framework": "vue",
   "preset": "spa",
   "templateFiles": [
+    "src/App.vue",
     "src/app/theme.ts",
     "src/features/sample/index.ts",
     "src/features/sample/SampleCard.vue",
