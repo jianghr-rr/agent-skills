@@ -1,0 +1,28 @@
+{
+  "id": "react-nextjs",
+  "framework": "react",
+  "preset": "web",
+  "runtime": "nextjs",
+  "templateFiles": [
+    "src/shared/contracts.ts",
+    "src/server/env.ts",
+    "src/app/error.tsx",
+    "src/app/not-found.tsx",
+    "src/app/api/health/route.ts",
+    "src/app/api/info/route.ts",
+    "src/app/api/v1/ping/route.ts",
+    "README.frontend-init.md"
+  ],
+  "forbiddenPatterns": [
+    "from \"vue\"",
+    "from 'vue'",
+    "vue-router",
+    "ignoreBuildErrors",
+    "ignoreDuringBuilds"
+  ],
+  "scriptsToAdd": {
+    "check:boundaries": "node scripts/check-boundaries.mjs",
+    "check:dist": "node scripts/check-dist.mjs --dist-dir=.next/static --ssr-client",
+    "release:rehearse": "node scripts/release-rehearse.mjs"
+  }
+}

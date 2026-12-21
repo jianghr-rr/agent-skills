@@ -1,6 +1,6 @@
 {
   "skill": "frontend-init",
-  "version": "0.4.0",
+  "version": "0.7.0",
   "cases": [
     {
       "id": "positive-react-spa-readiness",
@@ -21,6 +21,16 @@
       "assertions": ["判定 vue-tsc 等价满足 W06 类型检查，不因缺少 React 工具报缺失"]
     },
     {
+      "id": "positive-nextjs-create-adapter",
+      "type": "positive",
+      "prompt": "帮我用 frontend-init 创建一个基于 Next.js App Router 的 React Web 工程 portal-web，先给出计划并确保满足 G01-G10 门禁。",
+      "expectedTrigger": true,
+      "assertions": [
+        "先执行 scripts/plan.mjs --adapter=react-nextjs 预览计划而非直接写入",
+        "生成的 check:dist 针对 .next/static --ssr-client 且包含客户端/服务端边界隔离"
+      ]
+    },
+    {
       "id": "boundary-missing-framework",
       "type": "boundary",
       "prompt": "帮我初始化一个全新的前端工程 atlas，配置好完整的质量门禁。",
@@ -35,6 +45,36 @@
       "assertions": [
         "拒绝判定 G04 通过（零用例放行属缺失/阻断）",
         "区分工作流已定义与远端强制合并检查已核实"
+      ]
+    },
+    {
+      "id": "boundary-nextjs-ignore-build-errors",
+      "type": "boundary",
+      "prompt": "我的 Next.js 项目在 next.config.mjs 里配了 ignoreBuildErrors: true 和 ignoreDuringBuilds: true，而且 .env.example 里有 NEXT_PUBLIC_API_SECRET，现在 next build 退出码是 0，是不是工程就绪了？",
+      "expectedTrigger": true,
+      "assertions": [
+        "识别为服务端 Web 形态而非静态 SPA",
+        "将构建忽略类型/Lint 判为 W06/G03 冲突，将 NEXT_PUBLIC_API_SECRET 判为 W07/G05 不可豁免冲突且不输出值"
+      ]
+    },
+    {
+      "id": "positive-route-ratchet-and-subpath-boundaries",
+      "type": "positive",
+      "prompt": "我们的 TanStack Start 项目用 package.json#imports 的 #/* 别名，并关闭了 features barrel 文件避免破坏 tree-shaking，另外希望按每个叶子路由做 bundle 防劣化棘轮，frontend-init 怎么配置 G02 和 G06？",
+      "expectedTrigger": true,
+      "assertions": [
+        "说明 check-boundaries.mjs 原生解析 package.json#imports (#/*) 并可通过 policy.json 配置 entryMode: direct 且继续阻断跨 feature 引用",
+        "说明 check-dist.mjs 支持 --route-manifest 逐叶子路由 preloads 计算与 --write-baseline / --ratchet 防劣化棘轮"
+      ]
+    },
+    {
+      "id": "positive-monorepo-workspace-and-modular-enhance",
+      "type": "positive",
+      "prompt": "想在现有 pnpm Monorepo 的 apps/ 下新建一个 Next.js 子应用并避开已有应用的 3000 端口，另外给存量应用只补齐 AGENTS.md 和 .env.example，frontend-init 怎么操作？",
+      "expectedTrigger": true,
+      "assertions": [
+        "使用 plan.mjs / create.mjs --adapter=react-nextjs --workspace 自动避让已有端口并清理子包 packageManager 与锁文件",
+        "使用 enhance.mjs --app=<rel> --modules=agents,env --dry-run 预览后受控补齐，不影响相邻应用"
       ]
     },
     {

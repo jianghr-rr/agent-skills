@@ -6,6 +6,9 @@ import { auditRepo } from "./audit.mjs";
 
 const SKILL_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const SHARED_DIR = path.join(SKILL_ROOT, "assets", "shared");
+const MODULES_DIR = path.join(SHARED_DIR, "modules");
+
+const ALLOWED_MODULES = new Set(["core", "agents", "ci", "hooks", "env"]);
 
 const SAFE_ADDITIVE_FILES = [
   "engineering/policy.json",
@@ -14,11 +17,83 @@ const SAFE_ADDITIVE_FILES = [
   "scripts/release-rehearse.mjs",
 ];
 
-const SAFE_ADDITIVE_SCRIPTS = {
-  "check:boundaries": "node scripts/check-boundaries.mjs",
-  "check:dist": "node scripts/check-dist.mjs",
-  "release:rehearse": "node scripts/release-rehearse.mjs",
-};
+function resolveDesiredScripts(runtime) {
+  let checkDistCmd = "node scripts/check-dist.mjs";
+  if (runtime === "nextjs") {
+    checkDistCmd = "node scripts/check-dist.mjs --dist-dir=.next/static --ssr-client";
+  } else if (runtime === "tanstack-start") {
+    checkDistCmd = "node scripts/check-dist.mjs --dist-dir=dist/client --ssr-client";
+  }
+  return {
+    "check:boundaries": "node scripts/check-boundaries.mjs",
+    "check:dist": checkDistCmd,
+    "release:rehearse": "node scripts/release-rehearse.mjs",
+  };
+}
+
+function parseModules(rawModules) {
+  if (!rawModules) return { ok: true, modules: ["core"] };
+  const list = Array.isArray(rawModules)
+    ? rawModules
+    : String(rawModules)
+        .split(",")
+        .map((item) => item.trim().toLowerCase())
+        .filter(Boolean);
+  if (list.length === 0) return { ok: true, modules: ["core"] };
+  const deduped = [...new Set(list)];
+  const invalid = deduped.filter((mod) => !ALLOWED_MODULES.has(mod));
+  if (invalid.length > 0) {
+    return {
+      ok: false,
+      invalid,
+      message: `不支持的补齐模块: ${invalid.join(", ")}（可选值: ${[...ALLOWED_MODULES].join(", ")}）`,
+    };
+  }
+  return { ok: true, modules: deduped };
+}
+
+function resolveModuleFileMappings(modules, isSingleAppRepo) {
+  const mappings = [];
+  for (const mod of modules) {
+    if (mod === "core") {
+      for (const relFile of SAFE_ADDITIVE_FILES) {
+        mappings.push({
+          relFile,
+          srcPath: path.join(SHARED_DIR, relFile),
+        });
+      }
+    } else if (mod === "agents") {
+      mappings.push({
+        relFile: "AGENTS.md",
+        srcPath: path.join(MODULES_DIR, "agents", "AGENTS.md"),
+      });
+    } else if (mod === "ci") {
+      mappings.push({
+        relFile: isSingleAppRepo
+          ? ".github/workflows/frontend-quality.yml"
+          : "engineering/ci-workflow.yml",
+        srcPath: path.join(MODULES_DIR, "ci", "frontend-quality.yml"),
+      });
+    } else if (mod === "hooks") {
+      mappings.push({
+        relFile: "lefthook.yml",
+        srcPath: path.join(MODULES_DIR, "hooks", "lefthook.yml"),
+      });
+    } else if (mod === "env") {
+      mappings.push(
+        {
+          relFile: ".env.example",
+          srcPath: path.join(MODULES_DIR, "env", ".env.example"),
+        },
+        {
+          relFile: "src/shared/env.ts",
+          srcPath: path.join(MODULES_DIR, "env", "src", "shared", "env.ts"),
+        },
+      );
+    }
+  }
+  return mappings;
+}
 
 function writeLine(stream, line) {
   stream.write(`${line}\n`);
@@ -35,6 +110,16 @@ function sha256(content) {
 export function enhanceRepo(options) {
   const repoRoot = path.resolve(options.repoRoot ?? process.cwd());
   const dryRun = Boolean(options.dryRun);
+
+  const parsedModules = parseModules(options.modules);
+  if (!parsedModules.ok) {
+    return {
+      ok: false,
+      status: "invalid-module",
+      errors: [parsedModules.message],
+    };
+  }
+  const modules = parsedModules.modules;
 
   const audit = auditRepo({ repoRoot, app: options.app });
   if (!audit.ok) {
@@ -85,45 +170,52 @@ export function enhanceRepo(options) {
     return { ok: false, status: "conflict", errors: ["目标应用路径越界，拒绝写入"] };
   }
 
+  const isSingleAppRepo = appReport.app === ".";
+  const fileMappings = resolveModuleFileMappings(modules, isSingleAppRepo);
+
   const plannedFiles = [];
   const conflicts = [];
   const snapshots = new Map();
 
-  for (const relFile of SAFE_ADDITIVE_FILES) {
-    const destPath = path.join(appDir, relFile);
+  for (const mapping of fileMappings) {
+    const destPath = path.join(appDir, mapping.relFile);
     if (fs.existsSync(destPath)) {
       const stat = fs.lstatSync(destPath);
       if (stat.isSymbolicLink()) {
-        conflicts.push({ target: relFile, reason: "目标文件为符号链接，禁止覆盖或跟随" });
+        conflicts.push({ target: mapping.relFile, reason: "目标文件为符号链接，禁止覆盖或跟随" });
       }
       // Existing regular files are preserved untouched (only missing files are added)
       continue;
     }
-    const srcPath = path.join(SHARED_DIR, relFile);
-    plannedFiles.push({ relFile, srcPath, destPath });
+    plannedFiles.push({ relFile: mapping.relFile, srcPath: mapping.srcPath, destPath });
   }
 
-  // Inspect package.json scripts strictly for missing keys vs conflicting customized values
+  const includeCoreScripts = modules.includes("core");
   const pkgPath = path.join(appDir, "package.json");
-  const pkgStat = fs.lstatSync(pkgPath);
-  if (pkgStat.isSymbolicLink()) {
-    conflicts.push({ target: "package.json", reason: "package.json 为符号链接，禁止修改" });
-  }
-
-  const pkgRaw = fs.readFileSync(pkgPath, "utf8");
-  snapshots.set(pkgPath, sha256(pkgRaw));
-  const pkg = JSON.parse(pkgRaw);
-  const existingScripts = pkg.scripts ?? {};
+  let pkg = null;
+  let existingScripts = {};
   const plannedScripts = {};
 
-  for (const [key, desiredCmd] of Object.entries(SAFE_ADDITIVE_SCRIPTS)) {
-    if (!(key in existingScripts)) {
-      plannedScripts[key] = desiredCmd;
-    } else if (existingScripts[key] !== desiredCmd) {
-      conflicts.push({
-        target: `package.json#scripts.${key}`,
-        reason: `已存在自定义值 "${existingScripts[key]}"，禁止覆盖（整组中止）`,
-      });
+  if (includeCoreScripts) {
+    const pkgStat = fs.lstatSync(pkgPath);
+    if (pkgStat.isSymbolicLink()) {
+      conflicts.push({ target: "package.json", reason: "package.json 为符号链接，禁止修改" });
+    }
+    const pkgRaw = fs.readFileSync(pkgPath, "utf8");
+    snapshots.set(pkgPath, sha256(pkgRaw));
+    pkg = JSON.parse(pkgRaw);
+    existingScripts = pkg.scripts ?? {};
+
+    const desiredScripts = resolveDesiredScripts(appReport.runtime);
+    for (const [key, desiredCmd] of Object.entries(desiredScripts)) {
+      if (!(key in existingScripts)) {
+        plannedScripts[key] = desiredCmd;
+      } else if (existingScripts[key] !== desiredCmd) {
+        conflicts.push({
+          target: `package.json#scripts.${key}`,
+          reason: `已存在自定义值 "${existingScripts[key]}"，禁止覆盖（整组中止）`,
+        });
+      }
     }
   }
 
@@ -132,6 +224,7 @@ export function enhanceRepo(options) {
       ok: false,
       status: "conflict",
       app: appReport.app,
+      modules,
       conflicts,
       plannedFiles: plannedFiles.map((item) => item.relFile),
       plannedScripts,
@@ -146,6 +239,7 @@ export function enhanceRepo(options) {
       ok: true,
       status: "noop-up-to-date",
       app: appReport.app,
+      modules,
       changedFiles: [],
       addedScripts: [],
       runtimeStatus: "配置已补，运行待核实",
@@ -158,6 +252,7 @@ export function enhanceRepo(options) {
       ok: true,
       status: "dry-run",
       app: appReport.app,
+      modules,
       plannedFiles: plannedFiles.map((item) => item.relFile),
       plannedScripts,
       runtimeStatus: "仅预览，未写入",
@@ -165,15 +260,17 @@ export function enhanceRepo(options) {
     };
   }
 
-  // Re-verify package.json digest immediately before writing to prevent concurrent clobbering
-  const latestPkgRaw = fs.readFileSync(pkgPath, "utf8");
-  if (sha256(latestPkgRaw) !== snapshots.get(pkgPath)) {
-    return {
-      ok: false,
-      status: "conflict",
-      app: appReport.app,
-      conflicts: [{ target: "package.json", reason: "检测到并发修改，已中止写入" }],
-    };
+  if (includeCoreScripts) {
+    const latestPkgRaw = fs.readFileSync(pkgPath, "utf8");
+    if (sha256(latestPkgRaw) !== snapshots.get(pkgPath)) {
+      return {
+        ok: false,
+        status: "conflict",
+        app: appReport.app,
+        modules,
+        conflicts: [{ target: "package.json", reason: "检测到并发修改，已中止写入" }],
+      };
+    }
   }
 
   const createdFiles = [];
@@ -191,7 +288,7 @@ export function enhanceRepo(options) {
       createdFiles.push(item.destPath);
     }
 
-    if (scriptKeysToAdd.length > 0) {
+    if (includeCoreScripts && scriptKeysToAdd.length > 0 && pkg) {
       const updatedPkg = {
         ...pkg,
         scripts: {
@@ -206,6 +303,7 @@ export function enhanceRepo(options) {
       ok: true,
       status: "enhanced",
       app: appReport.app,
+      modules,
       changedFiles: [
         ...plannedFiles.map((item) => item.relFile),
         ...(scriptKeysToAdd.length > 0 ? ["package.json"] : []),
@@ -215,7 +313,6 @@ export function enhanceRepo(options) {
       mergeGateStatus: "强制合并检查未核实",
     };
   } catch (error) {
-    // Roll back only files created by this invocation
     for (const file of createdFiles.reverse()) {
       if (fs.existsSync(file)) fs.unlinkSync(file);
     }
@@ -228,6 +325,7 @@ export function enhanceRepo(options) {
       ok: false,
       status: "failed",
       app: appReport.app,
+      modules,
       errors: [error instanceof Error ? error.message : String(error)],
     };
   }
@@ -238,6 +336,7 @@ function parseCliArgs(argv) {
   for (const arg of argv) {
     if (arg === "--dry-run") result.dryRun = true;
     else if (arg.startsWith("--app=")) result.app = arg.slice(6);
+    else if (arg.startsWith("--modules=")) result.modules = arg.slice(10);
     else if (!arg.startsWith("--")) result.repoRoot = arg;
   }
   return result;

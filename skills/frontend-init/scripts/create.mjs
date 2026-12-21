@@ -286,12 +286,73 @@ export function createFrontendProject(options, skillRoot = SKILL_ROOT) {
       fs.writeFileSync(policyPath, `${JSON.stringify(policy, null, 2)}\n`, "utf8");
     }
 
-    // Merge scripts into package.json
+    function patchDevScriptPort(existingDev, runtime, port) {
+      if (!port) return existingDev;
+      if (runtime === "nextjs") {
+        if (!existingDev) return `next dev -p ${port}`;
+        if (/(?:-p|--port)(?:=|\s+)\d+/.test(existingDev)) {
+          return existingDev.replace(/(?:-p|--port)(?:=|\s+)\d+/, `-p ${port}`);
+        }
+        return `${existingDev} -p ${port}`;
+      }
+      if (!existingDev) return `vite dev --port ${port}`;
+      if (/--port(?:=|\s+)\d+/.test(existingDev)) {
+        return existingDev.replace(/--port(?:=|\s+)\d+/, `--port ${port}`);
+      }
+      return `${existingDev} --port ${port}`;
+    }
+
+    function cleanupWorkspaceSubappArtifacts(appDir) {
+      const removed = [];
+      for (const forbidden of [
+        ".git",
+        "pnpm-lock.yaml",
+        "package-lock.json",
+        "yarn.lock",
+        "bun.lock",
+        "bun.lockb",
+      ]) {
+        const full = path.join(appDir, forbidden);
+        if (fs.existsSync(full)) {
+          fs.rmSync(full, { recursive: true, force: true });
+          removed.push(forbidden);
+        }
+      }
+      return removed;
+    }
+
+    function collectFloatingDeps(pkg) {
+      const floating = [];
+      for (const section of ["dependencies", "devDependencies", "optionalDependencies"]) {
+        for (const [dep, ver] of Object.entries(pkg?.[section] ?? {})) {
+          if (typeof ver === "string" && (ver.trim() === "latest" || ver.trim() === "*")) {
+            floating.push({ section, name: dep, version: ver.trim() });
+          }
+        }
+      }
+      return floating;
+    }
+
+    // Merge scripts into package.json and sanitize workspace subapp conflicts
+    let workspaceCleaned = [];
+    let floatingDepsToPin = [];
     const pkgPath = path.join(stagingAppDir, "package.json");
     if (fs.existsSync(pkgPath)) {
       const pkg = JSON.parse(fs.readFileSync(pkgPath, "utf8"));
       pkg.name = name;
       pkg.scripts = { ...(pkg.scripts ?? {}), ...(adapterMeta.scriptsToAdd ?? {}) };
+      if (plan.workspace?.enabled) {
+        delete pkg.packageManager;
+        if (plan.workspace.allocatedPort) {
+          pkg.scripts.dev = patchDevScriptPort(
+            pkg.scripts.dev,
+            adapter.runtime,
+            plan.workspace.allocatedPort,
+          );
+        }
+        workspaceCleaned = cleanupWorkspaceSubappArtifacts(stagingAppDir);
+        floatingDepsToPin = collectFloatingDeps(pkg);
+      }
       fs.writeFileSync(pkgPath, `${JSON.stringify(pkg, null, 2)}\n`, "utf8");
     }
 
@@ -323,6 +384,8 @@ export function createFrontendProject(options, skillRoot = SKILL_ROOT) {
       upstreamPackage: adapter.upstream.package,
       upstreamVersion: adapter.upstream.version,
       upstreamMode: skipUpstream ? "skipped-offline" : "executed",
+      workspaceMode: Boolean(plan.workspace?.enabled),
+      allocatedPort: plan.workspace?.allocatedPort ?? null,
       fileDigests,
     };
     fs.writeFileSync(
@@ -347,6 +410,15 @@ export function createFrontendProject(options, skillRoot = SKILL_ROOT) {
 
     fs.renameSync(stagingAppDir, targetDir);
 
+    const nextSteps = plan.workspace?.enabled
+      ? [
+          `cd ${plan.workspace.workspaceRoot}`,
+          "pnpm install",
+          `pnpm --filter ${name} check:boundaries`,
+          `pnpm --filter ${name} build && pnpm --filter ${name} check:dist`,
+        ]
+      : [`cd ${name}`, "pnpm install", "pnpm check:boundaries", "pnpm build && pnpm check:dist"];
+
     return {
       ok: true,
       status: "generated",
@@ -354,14 +426,12 @@ export function createFrontendProject(options, skillRoot = SKILL_ROOT) {
       adapterId: adapter.id,
       upstreamVersion: adapter.upstream.version,
       upstreamMode: skipUpstream ? "skipped-offline" : "executed",
+      workspace: plan.workspace,
+      workspaceCleaned,
+      floatingDepsToPin,
       baseline: buildBaselineStatuses(true),
       gates: buildEmptyGateReport(),
-      nextSteps: [
-        `cd ${name}`,
-        "pnpm install",
-        "pnpm check:boundaries",
-        "pnpm build && pnpm check:dist",
-      ],
+      nextSteps,
     };
   } finally {
     for (const tempPath of ownedArtifacts) {
@@ -380,9 +450,12 @@ function parseCliArgs(argv) {
   for (const arg of argv) {
     if (arg === "--dry-run") result.dryRun = true;
     else if (arg === "--skip-upstream") result.skipUpstream = true;
+    else if (arg === "--workspace") result.workspace = true;
+    else if (arg.startsWith("--port=")) result.port = arg.slice(7);
     else if (arg.startsWith("--name=")) result.name = arg.slice(7);
     else if (arg.startsWith("--framework=")) result.framework = arg.slice(12);
     else if (arg.startsWith("--preset=")) result.preset = arg.slice(9);
+    else if (arg.startsWith("--adapter=")) result.adapter = arg.slice(10);
     else if (arg.startsWith("--target=")) result.target = arg.slice(9);
     else if (arg.startsWith("--allowed-root=")) result.allowedRoot = arg.slice(15);
   }
