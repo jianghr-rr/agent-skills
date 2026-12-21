@@ -20,15 +20,17 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "audit": "pnpm audit --audit-level=high",
-    "verify": "pnpm check && pnpm typecheck && pnpm test && pnpm build && node dist/cli/main.js validate",
+    "check:repo": "node scripts/check-repo-integrity.mjs",
+    "verify": "pnpm check && pnpm typecheck && pnpm test && pnpm build && node dist/cli/main.js validate --strict && pnpm check:repo",
     "changeset": "changeset",
-    "changeset:version": "changeset version",
+    "changeset:version": "changeset version && pnpm skills:version-sync",
     "skills:create": "pnpm build && node dist/cli/main.js create",
     "skills:list": "pnpm build && node dist/cli/main.js list",
     "skills:install": "pnpm build && node dist/cli/main.js install",
     "skills:uninstall": "pnpm build && node dist/cli/main.js uninstall",
     "skills:validate": "pnpm build && node dist/cli/main.js validate",
-    "skills:doctor": "pnpm build && node dist/cli/main.js doctor"
+    "skills:doctor": "pnpm build && node dist/cli/main.js doctor",
+    "skills:version-sync": "pnpm build && node dist/cli/main.js version-sync"
   },
   "devDependencies": {
     "@biomejs/biome": "^2.6.9",

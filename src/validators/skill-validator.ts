@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
+import { listAllSkillDirNames } from "../core/discovery.js";
 import { parseFrontmatter, parseYamlObject } from "../lib/frontmatter.js";
 import { getEvalsDir, getSkillsDir, isPathInside } from "../lib/paths.js";
 import { evalsFileSchema } from "../schemas/evals.js";
@@ -21,16 +22,19 @@ export interface ValidationIssue {
 export interface ValidateOptions {
   repoRoot: string;
   names?: string[];
+  strict?: boolean;
 }
 
 export interface ValidateResult {
   checkedSkills: string[];
   issues: ValidationIssue[];
+  strict: boolean;
   ok: boolean;
 }
 
 const MAX_SKILL_BODY_LINES = 500;
 const MIN_DESCRIPTION_LENGTH = 20;
+const BINARY_PROBE_BYTES = 8192;
 
 const ABS_PATH_PATTERNS: RegExp[] = [
   /file:\/\/\/(?:Users|home)\/[^\s)"'`]+/g,
@@ -59,53 +63,83 @@ const SECRET_PATTERNS: Array<{ label: string; regex: RegExp }> = [
 
 const UNSAFE_SHELL_REGEX = /\bshell\s*:\s*true\b/;
 const XML_TAG_REGEX = /<\/?[A-Za-z][A-Za-z0-9_-]*(?:\s[^>]*)?>/;
+const CLAUDE_SKILL_DIR_REGEX = /\$\{CLAUDE_SKILL_DIR\}/;
 const STATIC_IMPORT_REGEX =
   /(?:import|export)\s+(?:type\s+)?(?:[\s\S]*?\s+from\s+)?["']([^"']+)["']|import\(\s*["']([^"']+)["']\s*\)|require\(\s*["']([^"']+)["']\s*\)/g;
 
-const TEXT_EXTENSIONS = new Set([
-  ".md",
-  ".txt",
-  ".json",
-  ".yaml",
-  ".yml",
-  ".mjs",
-  ".cjs",
-  ".js",
-  ".sh",
+const BINARY_EXTENSIONS = new Set([
+  ".png",
+  ".jpg",
+  ".jpeg",
+  ".gif",
+  ".webp",
+  ".ico",
+  ".svgz",
+  ".pdf",
+  ".zip",
+  ".tar",
+  ".gz",
+  ".woff",
+  ".woff2",
+  ".ttf",
+  ".eot",
+  ".mp4",
+  ".mov",
+  ".wasm",
+  ".exe",
+  ".bin",
 ]);
 
-function listSkillDirNames(repoRoot: string): string[] {
-  const skillsDir = getSkillsDir(repoRoot);
-  if (!fs.existsSync(skillsDir)) {
-    return [];
-  }
-  return fs
-    .readdirSync(skillsDir, { withFileTypes: true })
-    .filter(
-      (entry) => !entry.name.startsWith(".") && (entry.isDirectory() || entry.isSymbolicLink()),
-    )
-    .map((entry) => entry.name)
-    .filter((name) => fs.existsSync(path.join(skillsDir, name, "SKILL.md")))
-    .sort();
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
 function stripMarkdownCode(markdown: string): string {
   return markdown.replace(/```[\s\S]*?```/g, "").replace(/`[^`\n]+`/g, "");
 }
 
-function walkFiles(dir: string): string[] {
-  if (!fs.existsSync(dir)) return [];
-  const results: string[] = [];
+function isBinaryFile(fullPath: string): boolean {
+  const ext = path.extname(fullPath).toLowerCase();
+  if (BINARY_EXTENSIONS.has(ext)) {
+    return true;
+  }
+  const fd = fs.openSync(fullPath, "r");
+  try {
+    const buffer = Buffer.alloc(BINARY_PROBE_BYTES);
+    const bytesRead = fs.readSync(fd, buffer, 0, BINARY_PROBE_BYTES, 0);
+    return buffer.subarray(0, bytesRead).includes(0);
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
+interface WalkResult {
+  files: string[];
+  symlinks: string[];
+}
+
+function walkSkillEntries(dir: string): WalkResult {
+  if (!fs.existsSync(dir)) {
+    return { files: [], symlinks: [] };
+  }
+  const files: string[] = [];
+  const symlinks: string[] = [];
+
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
     if (entry.name === "node_modules" || entry.name === ".git") continue;
     const fullPath = path.join(dir, entry.name);
-    if (entry.isDirectory()) {
-      results.push(...walkFiles(fullPath));
+    if (entry.isSymbolicLink()) {
+      symlinks.push(fullPath);
+    } else if (entry.isDirectory()) {
+      const nested = walkSkillEntries(fullPath);
+      files.push(...nested.files);
+      symlinks.push(...nested.symlinks);
     } else if (entry.isFile()) {
-      results.push(fullPath);
+      files.push(fullPath);
     }
   }
-  return results;
+
+  return { files, symlinks };
 }
 
 function validateMarkdownLinks(
@@ -164,6 +198,34 @@ function validateMarkdownLinks(
   return issues;
 }
 
+function validateHostSyntaxPortability(skillName: string, body: string): ValidationIssue[] {
+  const issues: ValidationIssue[] = [];
+  if (CLAUDE_SKILL_DIR_REGEX.test(body)) {
+    issues.push({
+      skill: skillName,
+      rule: "portability-no-host-syntax",
+      severity: "error",
+      file: "SKILL.md",
+      message: `SKILL.md 正文严禁硬编码 Claude 专属变量 \${CLAUDE_SKILL_DIR}，请改用相对本 Skill 目录说明`,
+    });
+  }
+
+  const codexInvokeRegex = new RegExp(
+    `(?<![A-Za-z0-9_-])\\$${escapeRegExp(skillName)}(?![a-z0-9-])`,
+  );
+  if (codexInvokeRegex.test(body)) {
+    issues.push({
+      skill: skillName,
+      rule: "portability-no-host-syntax",
+      severity: "warning",
+      file: "SKILL.md",
+      message: `SKILL.md 正文出现 Codex 专属调用语法 "$${skillName}"，建议保持三端调用语法中立（仅放 agents/openai.yaml）`,
+    });
+  }
+
+  return issues;
+}
+
 function validateAbsPaths(skillName: string, content: string, relFile: string): ValidationIssue[] {
   const issues: ValidationIssue[] = [];
   for (const pattern of ABS_PATH_PATTERNS) {
@@ -204,7 +266,6 @@ function validateScriptFile(
   skillName: string,
   fullPath: string,
   relFile: string,
-  declaredDeps: Set<string>,
 ): ValidationIssue[] {
   const issues: ValidationIssue[] = [];
   const ext = path.extname(fullPath);
@@ -257,15 +318,13 @@ function validateScriptFile(
     const pkgName = specifier.startsWith("@")
       ? specifier.split("/").slice(0, 2).join("/")
       : (specifier.split("/")[0] ?? specifier);
-    if (!declaredDeps.has(pkgName)) {
-      issues.push({
-        skill: skillName,
-        rule: "script-portability",
-        severity: "error",
-        file: relFile,
-        message: `脚本引用了未在 Skill package.json dependencies 中声明的外部包: "${pkgName}"`,
-      });
-    }
+    issues.push({
+      skill: skillName,
+      rule: "script-portability",
+      severity: "error",
+      file: relFile,
+      message: `脚本引用了外部未内联 npm 包 "${pkgName}"（自包含脚本仅允许 node:* 与 Skill 内部相对模块）`,
+    });
   }
 
   return issues;
@@ -338,6 +397,7 @@ function validateEvals(
 
 export function validateSkillRepository(options: ValidateOptions): ValidateResult {
   const skillsDir = getSkillsDir(options.repoRoot);
+  const strict = options.strict ?? false;
   const checkedSkills =
     options.names && options.names.length > 0
       ? [
@@ -353,7 +413,7 @@ export function validateSkillRepository(options: ValidateOptions): ValidateResul
             }),
           ),
         ]
-      : listSkillDirNames(options.repoRoot);
+      : listAllSkillDirNames(options.repoRoot);
 
   const issues: ValidationIssue[] = [];
 
@@ -367,7 +427,7 @@ export function validateSkillRepository(options: ValidateOptions): ValidateResul
         rule: "skill-md-exists",
         severity: "error",
         file: "SKILL.md",
-        message: "缺少 SKILL.md 文件",
+        message: "缺少 SKILL.md 文件（禁止在 skills/ 下保留孤儿目录）",
       });
       continue;
     }
@@ -385,9 +445,8 @@ export function validateSkillRepository(options: ValidateOptions): ValidateResul
     let disableModelInvocation = false;
     let frontmatterVersion: string | undefined;
     let packageVersion: string | undefined;
-    const declaredDeps = new Set<string>();
 
-    // 1. SKILL.md frontmatter + size + links
+    // 1. SKILL.md frontmatter + size + links + cross-host syntax
     try {
       const skillMdRaw = fs.readFileSync(skillMdPath, "utf8");
       const { data, body } = parseFrontmatter(skillMdRaw);
@@ -448,6 +507,7 @@ export function validateSkillRepository(options: ValidateOptions): ValidateResul
       }
 
       issues.push(...validateMarkdownLinks(skillDir, name, body, "SKILL.md"));
+      issues.push(...validateHostSyntaxPortability(name, body));
     } catch (error) {
       issues.push({
         skill: name,
@@ -484,9 +544,6 @@ export function validateSkillRepository(options: ValidateOptions): ValidateResul
           }
         } else {
           packageVersion = parsedPkg.data.version;
-          for (const dep of Object.keys(parsedPkg.data.dependencies ?? {})) {
-            declaredDeps.add(dep);
-          }
           if (
             parsedPkg.data.devDependencies &&
             Object.keys(parsedPkg.data.devDependencies).length > 0
@@ -497,6 +554,20 @@ export function validateSkillRepository(options: ValidateOptions): ValidateResul
               severity: "error",
               file: "package.json",
               message: "skills/<name>/package.json 严禁声明 devDependencies",
+            });
+          }
+          if (
+            (parsedPkg.data.dependencies && Object.keys(parsedPkg.data.dependencies).length > 0) ||
+            (parsedPkg.data.peerDependencies &&
+              Object.keys(parsedPkg.data.peerDependencies).length > 0)
+          ) {
+            issues.push({
+              skill: name,
+              rule: "decoupled-runtime-deps",
+              severity: "error",
+              file: "package.json",
+              message:
+                "skills/<name>/package.json 严禁声明未内联外部运行时 dependencies/peerDependencies（ADR-0002 / 宪章 II）",
             });
           }
           if (frontmatterVersion && frontmatterVersion !== parsedPkg.data.version) {
@@ -591,16 +662,28 @@ export function validateSkillRepository(options: ValidateOptions): ValidateResul
       });
     }
 
-    // 4. Walk files for markdown links, hardcoded absolute paths, secrets, and script portability
-    for (const fullPath of walkFiles(skillDir)) {
+    // 4. Walk entries: reject internal symlinks, scan all scripts/ segments and all non-binary text files
+    const walked = walkSkillEntries(skillDir);
+    for (const symlinkPath of walked.symlinks) {
+      const relFile = path.relative(skillDir, symlinkPath);
+      issues.push({
+        skill: name,
+        rule: "portability-no-internal-symlink",
+        severity: "error",
+        file: relFile,
+        message: "Skill 内部禁止包含符号链接（会破坏独立复制与插件缓存可移植性）",
+      });
+    }
+
+    for (const fullPath of walked.files) {
       const relFile = path.relative(skillDir, fullPath);
       const ext = path.extname(fullPath);
 
-      if (relFile.startsWith(`scripts${path.sep}`)) {
-        issues.push(...validateScriptFile(skillDir, name, fullPath, relFile, declaredDeps));
+      if (relFile.split(path.sep).includes("scripts")) {
+        issues.push(...validateScriptFile(skillDir, name, fullPath, relFile));
       }
 
-      if (TEXT_EXTENSIONS.has(ext)) {
+      if (!isBinaryFile(fullPath)) {
         const content = fs.readFileSync(fullPath, "utf8");
         issues.push(...validateAbsPaths(name, content, relFile));
         issues.push(...validateSecrets(name, content, relFile));
@@ -614,9 +697,12 @@ export function validateSkillRepository(options: ValidateOptions): ValidateResul
     issues.push(...validateEvals(options.repoRoot, name, packageVersion ?? frontmatterVersion));
   }
 
+  const ok = strict ? issues.length === 0 : !issues.some((issue) => issue.severity === "error");
+
   return {
     checkedSkills,
     issues,
-    ok: !issues.some((issue) => issue.severity === "error"),
+    strict,
+    ok,
   };
 }

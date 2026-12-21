@@ -1,12 +1,17 @@
 import { z } from "zod";
-import { DEFAULT_INSTALL_TARGETS, OPTIONAL_INSTALL_TARGETS } from "../index.js";
+import { ALL_INSTALL_TARGETS, INSTALL_SCOPES } from "../hosts/types.js";
 
-export const ALL_INSTALL_TARGETS = [
-  ...DEFAULT_INSTALL_TARGETS,
-  ...OPTIONAL_INSTALL_TARGETS,
-] as const;
+export { ALL_INSTALL_TARGETS, INSTALL_SCOPES };
+
+export const SKILL_KINDS = ["guidance", "audit", "scaffold", "automation"] as const;
+
+export type SkillKind = (typeof SKILL_KINDS)[number];
+
+export const skillKindSchema = z.enum(SKILL_KINDS);
 
 export const installTargetSchema = z.enum(ALL_INSTALL_TARGETS);
+
+export const installScopeSchema = z.enum(INSTALL_SCOPES);
 
 export const skillNameSchema = z
   .string()
@@ -25,7 +30,20 @@ export const semverSchema = z
     "版本号必须符合语义化版本格式",
   );
 
-export const skillMetadataSchema = z.record(z.string(), z.unknown());
+export const skillMetadataSchema = z
+  .record(z.string(), z.unknown())
+  .superRefine((metadata, ctx) => {
+    if (metadata.kind !== undefined) {
+      const parsedKind = skillKindSchema.safeParse(metadata.kind);
+      if (!parsedKind.success) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["kind"],
+          message: `metadata.kind 必须是以下类型之一：${SKILL_KINDS.join(", ")}`,
+        });
+      }
+    }
+  });
 
 export const skillFrontmatterSchema = z
   .object({
@@ -39,6 +57,7 @@ export const skillFrontmatterSchema = z
     compatibility: z.string().trim().max(500).optional(),
     "allowed-tools": z.union([z.string(), z.array(z.string())]).optional(),
     "disable-model-invocation": z.boolean().optional(),
+    "disable-slash-command": z.boolean().optional(),
     metadata: skillMetadataSchema.optional(),
   })
   .passthrough();
