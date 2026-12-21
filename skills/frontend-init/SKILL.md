@@ -3,7 +3,7 @@ name: frontend-init
 description: Initializes, audits, and incrementally enhances React and Vue frontend projects against cross-framework engineering standards (W01-W08) and ten delivery gates (G01-G10). Use when scaffolding a new React/Vue SPA or web app, evaluating existing frontend engineering readiness, or planning safe incremental quality-gate adoption.
 license: MIT
 metadata:
-  version: "0.3.0"
+  version: "0.4.0"
   status: complete-v0
   category: frontend-engineering
 ---
@@ -12,7 +12,7 @@ metadata:
 
 通用前端工程化初始化、只读审计与增量治理 Skill，首期聚焦 **React** 与 **Vue**（两者在通用基线中地位平等）。
 
-> **版本状态（v0.3.0）**：`004` 标准与十大门禁、`005` 双框架创建脚本与三套适配器、`006` 存量只读 `audit.mjs`（含多应用继承与指纹级基线对比）及受控增量 `enhance.mjs` 均已落地。
+> **版本状态（v0.4.0）**：`004` 标准与十大门禁、`005` 双框架创建脚本（生成即直连首页、主题切换、错误恢复、404 与本地隐私安全观测）、`react-start` `--ssr-client` 产物检查，以及 `006` 存量只读 `audit.mjs` 与受控增量 `enhance.mjs` 均已落地。
 
 ## 渐进式参考文档（按需读取）
 

@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.4.0
+
+### Minor Changes
+
+- `react-vite` 与 `vue-vite` 生成项目直连根入口（`src/App.tsx` / `src/App.vue`）：开箱包含项目名、明暗主题切换（含存储不可用回退）、`/` 首页本地示例（加载/异常/重试/竞态保护）、未知路径 404 返回首页与渲染异常恢复（React `ErrorBoundary` / Vue `onErrorCaptured`）。
+- 新增框架无关的本地隐私安全观测模块 `assets/shared/src/shared/observability.ts`（剥离查询串与动态 ID，仅记录脱敏事件与当次访问随机标识）。
+- 增强 `check-dist.mjs` 支持 `--ssr-client` 模式，完整覆盖 `react-start` `dist/client/` 首屏预算、公开 `.map` 阻断、敏感哨兵扫描与 SHA-256 制品清单。
+
 ## 0.3.0
 
 ### Minor Changes

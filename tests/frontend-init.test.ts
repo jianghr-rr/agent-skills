@@ -156,6 +156,9 @@ describe("frontend-init (005 create & portable gates via real Node CLI)", () => 
     expect(reactRes.data.baseline?.W01).toBe("unverified");
 
     const reactDir = path.join(tmpRoot, "atlas-react");
+    expect(fs.existsSync(path.join(reactDir, "src/App.tsx"))).toBe(true);
+    expect(fs.existsSync(path.join(reactDir, "src/app/ErrorBoundary.tsx"))).toBe(true);
+    expect(fs.existsSync(path.join(reactDir, "src/shared/observability.ts"))).toBe(true);
     expect(fs.existsSync(path.join(reactDir, "src/pages/HomePage.tsx"))).toBe(true);
     expect(fs.existsSync(path.join(reactDir, "scripts/check-boundaries.mjs"))).toBe(true);
     expect(fs.readFileSync(path.join(reactDir, "src/app/theme.ts"), "utf8")).toContain(
@@ -192,6 +195,7 @@ describe("frontend-init (005 create & portable gates via real Node CLI)", () => 
     ]);
     expect(vueRes.status).toBe(0);
     const vueDir = path.join(tmpRoot, "atlas-vue");
+    expect(fs.existsSync(path.join(vueDir, "src/App.vue"))).toBe(true);
     expect(fs.existsSync(path.join(vueDir, "src/pages/HomePage.vue"))).toBe(true);
     expect(fs.existsSync(path.join(vueDir, "src/features/sample/SampleCard.vue"))).toBe(true);
 
@@ -345,5 +349,32 @@ describe("frontend-init (005 create & portable gates via real Node CLI)", () => 
     expect(tamperedRes.status).toBe(1);
     expect(tamperedRes.data.failedStage).toBe("G08-verify-B");
     expect(fs.realpathSync(active)).toBe(fs.realpathSync(dirA));
+  });
+
+  it("supports G06 --ssr-client mode without index.html and still blocks public maps", () => {
+    const ssrDir = path.join(tmpRoot, "ssr-app");
+    fs.mkdirSync(path.join(ssrDir, "dist/client/assets"), { recursive: true });
+    fs.writeFileSync(path.join(ssrDir, "dist/client/assets/index.js"), "console.info('ssr');\n");
+    fs.writeFileSync(path.join(ssrDir, "dist/client/assets/styles.css"), "body{}\n");
+
+    const okRes = runJson<DistOut>(DIST_SCRIPT, [
+      ssrDir,
+      "--dist-dir=dist/client",
+      "--ssr-client",
+      "--json",
+    ]);
+    expect(okRes.status).toBe(0);
+    expect(okRes.data.ok).toBe(true);
+    expect(okRes.data.artifactDigest).toBeTruthy();
+
+    fs.writeFileSync(path.join(ssrDir, "dist/client/assets/index.js.map"), "{}");
+    const badRes = runJson<DistOut>(DIST_SCRIPT, [
+      ssrDir,
+      "--dist-dir=dist/client",
+      "--ssr-client",
+      "--json",
+    ]);
+    expect(badRes.status).toBe(1);
+    expect(badRes.data.errors.some((e) => e.includes("调试映射"))).toBe(true);
   });
 });

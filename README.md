@@ -2,7 +2,7 @@
 
 独立的个人 Agent Skills 工程化仓库，用于长期维护、开发、测试、评估与分发跨项目通用的全局 Skills，同时兼容 **Codex** 与 **Claude Code**，遵循 [Agent Skills 开放规范](https://agentskills.io)。
 
-> 当前状态：**Phase 0–5C 主流程已完成**，`skills/frontend-init/` **v0.3.0**（标准 + 创建 + 只读审计 + 受控增量）已通过 Tier 1/部分 Tier 2 验证。
+> 当前状态：**Phase 0–5C 全部完成**，`skills/frontend-init/` **v0.4.0**（标准 + 创建 + 直连首页/主题/404/错误恢复/观测 + 只读审计 + 受控增量）已通过 Tier 1 与 Tier 2 三适配器全量验收，并已软链至全局试用。
 
 ## 文档导航
 
