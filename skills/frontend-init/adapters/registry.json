@@ -1,0 +1,86 @@
+{
+  "schemaVersion": "1.0.0",
+  "adapters": [
+    {
+      "id": "react-vite",
+      "framework": "react",
+      "preset": "spa",
+      "upstream": {
+        "package": "create-vite",
+        "version": "9.4.1",
+        "argsTemplate": [
+          "create-vite@9.4.1",
+          "{{name}}",
+          "--template",
+          "react-ts",
+          "--no-interactive",
+          "--no-immediate"
+        ]
+      },
+      "status": "verified-contract",
+      "typecheckCommand": "tsc --noEmit",
+      "lintTool": "biome",
+      "componentTestTool": "react-testing-library"
+    },
+    {
+      "id": "vue-vite",
+      "framework": "vue",
+      "preset": "spa",
+      "upstream": {
+        "package": "create-vite",
+        "version": "9.4.1",
+        "argsTemplate": [
+          "create-vite@9.4.1",
+          "{{name}}",
+          "--template",
+          "vue-ts",
+          "--no-interactive",
+          "--no-immediate"
+        ]
+      },
+      "status": "verified-contract",
+      "typecheckCommand": "vue-tsc --noEmit",
+      "lintTool": "eslint-plugin-vue + prettier",
+      "componentTestTool": "vue-test-utils"
+    },
+    {
+      "id": "react-start",
+      "framework": "react",
+      "preset": "web",
+      "upstream": {
+        "package": "@tanstack/cli",
+        "version": "0.72.16",
+        "argsTemplate": [
+          "@tanstack/cli@0.72.16",
+          "create",
+          "{{name}}",
+          "--framework",
+          "React",
+          "--build-tool",
+          "vite",
+          "--package-manager",
+          "pnpm",
+          "--toolchain",
+          "biome",
+          "--add-ons",
+          "tanstack-query",
+          "--no-examples",
+          "--no-install",
+          "--no-git",
+          "-y"
+        ]
+      },
+      "status": "optional-server-contract",
+      "typecheckCommand": "tsc --noEmit",
+      "lintTool": "biome",
+      "componentTestTool": "react-testing-library"
+    }
+  ],
+  "unsupportedCombinations": [
+    {
+      "framework": "vue",
+      "preset": "web",
+      "reason": "Vue 服务端适配器尚未交付；禁止自动改用 React 或退回 SPA。当前仅支持 vue + spa 创建或只读审计。"
+    }
+  ]
+}

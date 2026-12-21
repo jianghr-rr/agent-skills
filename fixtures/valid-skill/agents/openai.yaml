@@ -1,0 +1,3 @@
+interface:
+  display_name: "Valid Skill"
+  short_description: "Compliant fixture skill for validator tests."

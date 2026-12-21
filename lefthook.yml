@@ -1,0 +1,23 @@
+# 可选的 Lefthook 包装配置（底层复用 .githooks/）
+# 零依赖启用：git config core.hooksPath .githooks
+# Lefthook 启用：brew install lefthook && lefthook install
+
+pre-commit:
+  parallel: false
+  commands:
+    repo-guard:
+      run: .githooks/pre-commit
+
+    biome:
+      glob: "*.{js,jsx,ts,tsx,mjs,cjs,json}"
+      run: pnpm exec biome check --no-errors-on-unmatched {staged_files}
+
+commit-msg:
+  commands:
+    conventional-commits:
+      run: .githooks/commit-msg {1}
+
+pre-push:
+  commands:
+    block-direct-main-push:
+      run: .githooks/pre-push

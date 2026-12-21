@@ -1,0 +1,100 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+MAX_FILE_SIZE_BYTES=$((2 * 1024 * 1024)) # 2MB
+FAILED=0
+
+staged_files=()
+while IFS= read -r -d '' file; do
+  staged_files+=("$file")
+done < <(git diff --cached --name-only -z --diff-filter=ACMR)
+
+if [[ ${#staged_files[@]} -eq 0 ]]; then
+  exit 0
+fi
+
+# 1. Secret Leak Prevention
+for file in "${staged_files[@]}"; do
+  base="$(basename "$file")"
+  case "$base" in
+    .env.example|.env.sample|.env.template|*.env.example)
+      ;;
+    .env|.env.*|*.env|*.pem|*.key|*.p12|*.pfx|*.jks|*.keystore|id_rsa|id_ed25519|id_ecdsa|id_dsa)
+      echo "[pre-commit] ERROR: 禁止提交敏感文件: $file" >&2
+      FAILED=1
+      ;;
+  esac
+done
+
+if command -v gitleaks >/dev/null 2>&1; then
+  if ! gitleaks protect --staged --redact --no-banner; then
+    echo "[pre-commit] ERROR: gitleaks 检测到暂存区存在疑似密钥。" >&2
+    FAILED=1
+  fi
+else
+  echo "[pre-commit] WARNING: 未安装 gitleaks，使用内置正则兜底扫描（建议 brew install gitleaks）。" >&2
+  added_lines="$(git diff --cached -U0 --no-color -- . ':(exclude).githooks/pre-commit' | grep -E '^\+[^+]' || true)"
+  secret_pattern='-----BEGIN[[:space:]](RSA[[:space:]]|EC[[:space:]]|OPENSSH[[:space:]]|DSA[[:space:]]|PGP[[:space:]])?PRIVATE[[:space:]]KEY-----|AKIA[0-9A-Z]{16}|gh[pousr]_[A-Za-z0-9_]{36,}|sk-[A-Za-z0-9_-]{20,}'
+  if [[ -n "$added_lines" ]] && printf '%s\n' "$added_lines" | grep -Eq -e "$secret_pattern"; then
+    echo "[pre-commit] ERROR: 暂存变更中检测到疑似密钥模式。" >&2
+    FAILED=1
+  fi
+fi
+
+# 2. File Hygiene: size limit, conflict markers, JSON/YAML syntax
+has_pyyaml=0
+if command -v python3 >/dev/null 2>&1 && python3 -c 'import yaml' >/dev/null 2>&1; then
+  has_pyyaml=1
+fi
+
+for file in "${staged_files[@]}"; do
+  size="$(git cat-file -s ":$file" 2>/dev/null || echo 0)"
+  if [[ "$size" -gt "$MAX_FILE_SIZE_BYTES" ]]; then
+    echo "[pre-commit] ERROR: 文件超过 2MB 上限 (${size} bytes): $file" >&2
+    FAILED=1
+  fi
+
+  if git show ":$file" | grep -InE '^(<<<<<<< |=======$|>>>>>>> )' >/dev/null 2>&1; then
+    echo "[pre-commit] ERROR: 发现合并冲突标记: $file" >&2
+    FAILED=1
+  fi
+
+  case "$file" in
+    *.json)
+      if command -v python3 >/dev/null 2>&1; then
+        if ! git show ":$file" | python3 -m json.tool >/dev/null 2>&1; then
+          echo "[pre-commit] ERROR: JSON 语法无效: $file" >&2
+          FAILED=1
+        fi
+      fi
+      ;;
+    *.yml|*.yaml)
+      if [[ "$has_pyyaml" -eq 1 ]]; then
+        if ! git show ":$file" | python3 -c 'import sys, yaml; list(yaml.safe_load_all(sys.stdin))' >/dev/null 2>&1; then
+          echo "[pre-commit] ERROR: YAML 语法无效: $file" >&2
+          FAILED=1
+        fi
+      elif command -v ruby >/dev/null 2>&1; then
+        if ! git show ":$file" | ruby -ryaml -e 'YAML.load_stream(STDIN.read)' >/dev/null 2>&1; then
+          echo "[pre-commit] ERROR: YAML 语法无效: $file" >&2
+          FAILED=1
+        fi
+      fi
+      ;;
+  esac
+done
+
+# 3. Biome on staged files (skipped when invoked via Lefthook which runs Biome itself)
+if [[ -z "${LEFTHOOK:-}" ]] && [[ -f package.json ]]; then
+  if [[ -x node_modules/.bin/biome ]]; then
+    if ! ./node_modules/.bin/biome check --staged --no-errors-on-unmatched; then
+      echo "[pre-commit] ERROR: 暂存文件未通过 Biome 检查，请先执行 pnpm lint:fix。" >&2
+      FAILED=1
+    fi
+  fi
+fi
+
+if [[ "$FAILED" -ne 0 ]]; then
+  echo "[pre-commit] 提交已中止，请修复上述问题后重试。" >&2
+  exit 1
+fi

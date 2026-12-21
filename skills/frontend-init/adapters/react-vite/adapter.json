@@ -1,0 +1,19 @@
+{
+  "id": "react-vite",
+  "framework": "react",
+  "preset": "spa",
+  "templateFiles": [
+    "src/app/theme.ts",
+    "src/features/sample/index.ts",
+    "src/features/sample/SampleCard.tsx",
+    "src/pages/HomePage.tsx",
+    "src/pages/NotFoundPage.tsx",
+    "README.frontend-init.md"
+  ],
+  "forbiddenPatterns": ["from \"vue\"", "from 'vue'", "vue-router", "@oryxjs/", ".oryxjs"],
+  "scriptsToAdd": {
+    "check:boundaries": "node scripts/check-boundaries.mjs",
+    "check:dist": "node scripts/check-dist.mjs",
+    "release:rehearse": "node scripts/release-rehearse.mjs"
+  }
+}

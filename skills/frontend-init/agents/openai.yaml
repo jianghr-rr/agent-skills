@@ -1,0 +1,3 @@
+interface:
+  display_name: "frontend-init"
+  short_description: "Initializes and audits React and Vue frontend projects against cross-framework engineering standards (W01-W08) and ten delivery gates (G01-G10). Use when scaffolding a new React/Vue SPA or web app, evaluating frontend engineering readiness, or planning incremental quality-gate adoption."

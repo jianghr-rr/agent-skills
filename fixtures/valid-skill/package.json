@@ -1,0 +1,6 @@
+{
+  "name": "@local-skill/valid-skill",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Demonstrates a compliant agent skill layout."
+}

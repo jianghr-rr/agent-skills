@@ -1,0 +1,25 @@
+{
+  "schemaVersion": "1.0.0",
+  "budgets": {
+    "initialJsGzipBytes": 256000,
+    "initialCssGzipBytes": 61440,
+    "allowPublicSourceMaps": false
+  },
+  "boundaries": {
+    "layerOrder": ["app", "pages", "features", "shared"],
+    "serverLayer": "server",
+    "featurePublicEntries": ["index.ts", "index.tsx", "index.js", "index.mjs"]
+  },
+  "observability": {
+    "probeIntervalSeconds": 60,
+    "consecutiveFailuresToPause": 2,
+    "errorRateWindowMinutes": 5,
+    "minVisitsForErrorRate": 100,
+    "maxUncaughtErrorRate": 0.01,
+    "targetsP75": {
+      "lcpMs": 2500,
+      "inpMs": 200,
+      "cls": 0.1
+    }
+  }
+}

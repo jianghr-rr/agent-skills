@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+if [[ "${ALLOW_MAIN_PUSH:-0}" == "1" ]]; then
+  echo "[pre-push] WARNING: 已设置 ALLOW_MAIN_PUSH=1，临时放行推送至 main。" >&2
+  exit 0
+fi
+
+while read -r local_ref local_sha remote_ref remote_sha; do
+  if [[ "$remote_ref" == "refs/heads/main" ]]; then
+    cat >&2 <<'EOF'
+[pre-push] ERROR: 本地策略禁止直接推送至 main 分支。
+
+  请切出主题分支后通过 Pull Request 合入：
+    git checkout -b feat/<short-name>
+    git push -u origin HEAD
+
+  （仅首次初始化空远端 main 时可用：ALLOW_MAIN_PUSH=1 git push -u origin main）
+EOF
+    exit 1
+  fi
+done

@@ -1,0 +1,77 @@
+name: Skill Artifact Verify (Tier 2)
+
+# Tier 2 生成物验证与 Tier 1 严格分离：
+# 在无本仓依赖的隔离临时目录验证 frontend-init 三套适配器的真实上游创建、依赖安装、边界、类型、构建与产物检查。
+
+on:
+  workflow_dispatch:
+    inputs:
+      adapter:
+        description: "选择要验证的适配器（all / react-vite / vue-vite / react-start）"
+        required: true
+        default: "all"
+        type: choice
+        options:
+          - all
+          - react-vite
+          - vue-vite
+          - react-start
+
+permissions:
+  contents: read
+
+jobs:
+  verify-adapter:
+    name: Tier 2 (${{ matrix.id }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - id: react-vite
+            framework: react
+            preset: spa
+            typecheck: "pnpm exec tsc --noEmit"
+            check_dist: "true"
+          - id: vue-vite
+            framework: vue
+            preset: spa
+            typecheck: "pnpm exec vue-tsc --noEmit"
+            check_dist: "true"
+          - id: react-start
+            framework: react
+            preset: web
+            typecheck: "pnpm exec tsc --noEmit"
+            check_dist: "false"
+    if: ${{ inputs.adapter == 'all' || inputs.adapter == matrix.id }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Generate and verify isolated project
+        run: |
+          TMP_DIR="$(mktemp -d)"
+          APP_NAME="ci-${{ matrix.id }}"
+          node skills/frontend-init/scripts/create.mjs \
+            --name="$APP_NAME" \
+            --framework="${{ matrix.framework }}" \
+            --preset="${{ matrix.preset }}" \
+            --allowed-root="$TMP_DIR"
+          cd "$TMP_DIR/$APP_NAME"
+          pnpm install
+          pnpm check:boundaries
+          pnpm build
+          ${{ matrix.typecheck }}
+          if [ "${{ matrix.check_dist }}" = "true" ]; then
+            pnpm check:dist
+          fi
+          rm -rf "$TMP_DIR"

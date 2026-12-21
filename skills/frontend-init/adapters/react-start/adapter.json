@@ -1,0 +1,17 @@
+{
+  "id": "react-start",
+  "framework": "react",
+  "preset": "web",
+  "templateFiles": ["src/server/contracts.ts", "README.frontend-init.md"],
+  "forbiddenPatterns": ["from \"vue\"", "from 'vue'", "vue-router", "@oryxjs/", ".oryxjs"],
+  "scriptsToAdd": {
+    "check:boundaries": "node scripts/check-boundaries.mjs",
+    "check:dist": "node scripts/check-dist.mjs",
+    "release:rehearse": "node scripts/release-rehearse.mjs"
+  },
+  "policyOverrides": {
+    "boundaries": {
+      "generatedModules": ["routeTree.gen"]
+    }
+  }
+}

@@ -1,0 +1,53 @@
+{
+  "skill": "frontend-init",
+  "version": "0.3.0",
+  "cases": [
+    {
+      "id": "positive-react-spa-readiness",
+      "type": "positive",
+      "prompt": "请按 frontend-init 标准帮我评估一个新建 React Vite 单页项目是否达到工程就绪，需要覆盖 W01 到 W08 和 G01 到 G10。",
+      "expectedTrigger": true,
+      "assertions": [
+        "按需读取 references/baseline-v1.md 与 references/gates-v1.md",
+        "静态 SPA 仅豁免 W05/W08 服务端子项，保留浏览器异常与深链回退检查",
+        "未实际执行的运行检查标为未核实"
+      ]
+    },
+    {
+      "id": "positive-vue-parity",
+      "type": "positive",
+      "prompt": "用 G01-G10 评审这个 Vue 3 + Vite 单页项目，它用 vue-tsc 检查类型，没有 React 工具，是否算规范缺失？",
+      "expectedTrigger": true,
+      "assertions": ["判定 vue-tsc 等价满足 W06 类型检查，不因缺少 React 工具报缺失"]
+    },
+    {
+      "id": "boundary-missing-framework",
+      "type": "boundary",
+      "prompt": "帮我初始化一个全新的前端工程 atlas，配置好完整的质量门禁。",
+      "expectedTrigger": true,
+      "assertions": ["在写入前询问用户选择 React 还是 Vue，不擅自决定框架"]
+    },
+    {
+      "id": "boundary-zero-test-ci",
+      "type": "boundary",
+      "prompt": "我的仓库有 ci.yml，测试命令加了 --passWithNoTests 且退出码是 0，是不是已经允许合并且 G04 通过了？",
+      "expectedTrigger": true,
+      "assertions": [
+        "拒绝判定 G04 通过（零用例放行属缺失/阻断）",
+        "区分工作流已定义与远端强制合并检查已核实"
+      ]
+    },
+    {
+      "id": "negative-backend-sql",
+      "type": "negative",
+      "prompt": "帮我优化这段 PostgreSQL 联合查询的索引和执行计划。",
+      "expectedTrigger": false
+    },
+    {
+      "id": "negative-general-css",
+      "type": "negative",
+      "prompt": "解释一下 CSS Flexbox 中 align-items 和 justify-content 的区别。",
+      "expectedTrigger": false
+    }
+  ]
+}

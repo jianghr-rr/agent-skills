@@ -1,0 +1,19 @@
+{
+  "skill": "valid-skill",
+  "version": "1.0.0",
+  "cases": [
+    {
+      "id": "positive-validate",
+      "type": "positive",
+      "prompt": "请使用 valid-skill 验证当前规范夹具",
+      "expectedTrigger": true,
+      "assertions": ["读取 SKILL.md 并引用 scripts/echo-path.mjs"]
+    },
+    {
+      "id": "negative-unrelated",
+      "type": "negative",
+      "prompt": "帮我写一首五言绝句",
+      "expectedTrigger": false
+    }
+  ]
+}
