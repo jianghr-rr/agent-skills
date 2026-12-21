@@ -1,10 +1,12 @@
 import { parseArgs } from "node:util";
 import {
   createSkill,
+  DOCTOR_DEFAULT_TARGETS,
   doctorSkills,
   installSkills,
   listSkills,
-  parseTargets,
+  parseScope,
+  resolveCommandTargets,
   uninstallSkills,
   validateSkills,
 } from "./commands.js";
@@ -15,6 +17,10 @@ function writeOut(line: string): void {
 
 function writeErr(line: string): void {
   process.stderr.write(`${line}\n`);
+}
+
+function formatTargetLabel(target: string, sharedTargets: readonly string[]): string {
+  return sharedTargets.length > 1 ? `${target} (shared: ${sharedTargets.join(",")})` : target;
 }
 
 function printHelp(): void {
@@ -28,12 +34,15 @@ function printHelp(): void {
   list                列出 skills/ 下所有 Skill 及安装状态
   install [names...]  软链接安装到目标目录（默认 codex,claude）
   uninstall [names...] 仅卸载指向本仓库的受管软链接
-  validate [names...] 校验 Skill 结构、双端调用策略与版本同步
+  validate [names...] 校验 Skill 结构、调用策略同步与版本一致性
   doctor              只读巡检目标目录中的受管链接、失效链接与冲突
 
 选项:
   --all               作用于全部 Skill（install / uninstall）
-  --target <list>     逗号分隔的目标：codex,claude,agents
+  --target <list>     逗号分隔的目标：codex,claude,antigravity,agents（与 --all-targets 互斥）
+  --all-targets       作用于全部一等宿主：codex,claude,antigravity
+  --scope <scope>     作用域：global（默认）或 project
+  --project <dir>     目标项目目录（仅与 --scope project 配合使用，默认当前目录）
   --dry-run           仅预览，不写入磁盘
   --user-invoked      将新 Skill 设为仅人工调用（create）
   --description <txt> 指定新 Skill 描述（create）
@@ -57,6 +66,9 @@ function run(): number {
     options: {
       all: { type: "boolean", default: false },
       target: { type: "string", multiple: true },
+      "all-targets": { type: "boolean", default: false },
+      scope: { type: "string" },
+      project: { type: "string" },
       "dry-run": { type: "boolean", default: false },
       "user-invoked": { type: "boolean", default: false },
       description: { type: "string" },
@@ -72,6 +84,7 @@ function run(): number {
 
   const jsonOutput = parsed.values.json;
   const dryRun = parsed.values["dry-run"];
+  const allTargets = parsed.values["all-targets"];
   const positionals = parsed.positionals;
 
   switch (command) {
@@ -101,8 +114,16 @@ function run(): number {
     }
 
     case "list": {
-      const targets = parseTargets(parsed.values.target);
-      const items = listSkills({ targets });
+      const targets = resolveCommandTargets({
+        rawTargets: parsed.values.target,
+        allTargets,
+      });
+      const scope = parseScope(parsed.values.scope);
+      const items = listSkills({
+        targets,
+        scope,
+        projectDir: parsed.values.project,
+      });
       if (jsonOutput) {
         writeOut(JSON.stringify(items, null, 2));
       } else if (items.length === 0) {
@@ -121,11 +142,17 @@ function run(): number {
     }
 
     case "install": {
-      const targets = parseTargets(parsed.values.target);
+      const targets = resolveCommandTargets({
+        rawTargets: parsed.values.target,
+        allTargets,
+      });
+      const scope = parseScope(parsed.values.scope);
       const result = installSkills({
         names: positionals,
         all: parsed.values.all,
         targets,
+        scope,
+        projectDir: parsed.values.project,
         dryRun,
       });
       if (jsonOutput) {
@@ -134,8 +161,9 @@ function run(): number {
         writeOut("无可安装的 Skill。");
       } else {
         for (const action of result.actions) {
+          const label = formatTargetLabel(action.target, action.sharedTargets);
           writeOut(
-            `[${action.status}] ${action.skill} -> ${action.target} (${action.entryPath})${action.reason ? `: ${action.reason}` : ""}`,
+            `[${action.status}] ${action.skill} -> ${label} (${action.entryPath})${action.reason ? `: ${action.reason}` : ""}`,
           );
         }
       }
@@ -143,11 +171,17 @@ function run(): number {
     }
 
     case "uninstall": {
-      const targets = parseTargets(parsed.values.target);
+      const targets = resolveCommandTargets({
+        rawTargets: parsed.values.target,
+        allTargets,
+      });
+      const scope = parseScope(parsed.values.scope);
       const result = uninstallSkills({
         names: positionals,
         all: parsed.values.all,
         targets,
+        scope,
+        projectDir: parsed.values.project,
         dryRun,
       });
       if (jsonOutput) {
@@ -156,8 +190,9 @@ function run(): number {
         writeOut("无可卸载的受管链接。");
       } else {
         for (const action of result.actions) {
+          const label = formatTargetLabel(action.target, action.sharedTargets);
           writeOut(
-            `[${action.status}] ${action.skill} -> ${action.target} (${action.entryPath})${action.reason ? `: ${action.reason}` : ""}`,
+            `[${action.status}] ${action.skill} -> ${label} (${action.entryPath})${action.reason ? `: ${action.reason}` : ""}`,
           );
         }
       }
@@ -185,15 +220,21 @@ function run(): number {
     }
 
     case "doctor": {
-      const targets =
-        parsed.values.target && parsed.values.target.length > 0
-          ? parseTargets(parsed.values.target)
-          : undefined;
-      const report = doctorSkills({ targets });
+      const targets = resolveCommandTargets({
+        rawTargets: parsed.values.target,
+        allTargets,
+        defaultTargets: DOCTOR_DEFAULT_TARGETS,
+      });
+      const scope = parseScope(parsed.values.scope);
+      const report = doctorSkills({
+        targets,
+        scope,
+        projectDir: parsed.values.project,
+      });
       if (jsonOutput) {
         writeOut(JSON.stringify(report, null, 2));
       } else {
-        writeOut(`巡检目标: ${report.targets.join(", ")}`);
+        writeOut(`巡检范围 (${report.scope}): ${report.targets.join(", ")}`);
         writeOut(
           `统计: 受管=${report.summary.linkedManaged} 失效受管=${report.summary.staleManaged} 失效外部=${report.summary.brokenExternal} 外部软链=${report.summary.externalSymlinks} 物理目录=${report.summary.realDirs}`,
         );

@@ -1,12 +1,11 @@
 import { z } from "zod";
-import { DEFAULT_INSTALL_TARGETS, OPTIONAL_INSTALL_TARGETS } from "../index.js";
+import { ALL_INSTALL_TARGETS, INSTALL_SCOPES } from "../hosts/types.js";
 
-export const ALL_INSTALL_TARGETS = [
-  ...DEFAULT_INSTALL_TARGETS,
-  ...OPTIONAL_INSTALL_TARGETS,
-] as const;
+export { ALL_INSTALL_TARGETS, INSTALL_SCOPES };
 
 export const installTargetSchema = z.enum(ALL_INSTALL_TARGETS);
+
+export const installScopeSchema = z.enum(INSTALL_SCOPES);
 
 export const skillNameSchema = z
   .string()

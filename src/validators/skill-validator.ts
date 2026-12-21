@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
+import { listSkillDirNames } from "../core/discovery.js";
 import { parseFrontmatter, parseYamlObject } from "../lib/frontmatter.js";
 import { getEvalsDir, getSkillsDir, isPathInside } from "../lib/paths.js";
 import { evalsFileSchema } from "../schemas/evals.js";
@@ -73,21 +74,6 @@ const TEXT_EXTENSIONS = new Set([
   ".js",
   ".sh",
 ]);
-
-function listSkillDirNames(repoRoot: string): string[] {
-  const skillsDir = getSkillsDir(repoRoot);
-  if (!fs.existsSync(skillsDir)) {
-    return [];
-  }
-  return fs
-    .readdirSync(skillsDir, { withFileTypes: true })
-    .filter(
-      (entry) => !entry.name.startsWith(".") && (entry.isDirectory() || entry.isSymbolicLink()),
-    )
-    .map((entry) => entry.name)
-    .filter((name) => fs.existsSync(path.join(skillsDir, name, "SKILL.md")))
-    .sort();
-}
 
 function stripMarkdownCode(markdown: string): string {
   return markdown.replace(/```[\s\S]*?```/g, "").replace(/`[^`\n]+`/g, "");

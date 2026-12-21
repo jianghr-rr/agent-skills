@@ -51,10 +51,10 @@
 | **自动发现** | 官方支持 | 官方支持 | 实际验证通过 | 扫描全局与项目约定目录（Antigravity 另支持 `skills.json`） |
 | **隐式触发** | 官方支持（`agents/openai.yaml`） | 官方支持（`disable-model-invocation`） | 实际验证通过（`disable-model-invocation` 强制语义**尚未确认**） | `user-invoked` Skill 须双端同步并在正文保留人工确认护栏 |
 | **显式调用** | 需要适配（`$skill-name` / `/skills`） | 需要适配（`/skill-name`） | 需要适配（`/skill-name` 或直接点名） | 可移植 `SKILL.md` 正文严禁硬编码单宿主调用符 |
-| **项目级安装** | 官方支持（`.agents/skills/`、`.codex/skills/`） | 官方支持（`.claude/skills/`） | 实际验证通过（`.agents/skills/`、`.agents/skills.json`） | CLI 项目级作用域 `--scope project` 规划于 Feature `009` |
-| **全局安装** | 实际验证通过（`~/.codex/skills/`） | 实际验证通过（`~/.claude/skills/`） | **需要适配**（`~/.gemini/config/skills/`，CLI 接入规划于 Feature `009`） | 当前 CLI 已支持 `codex`、`claude`、`agents` |
+| **项目级安装** | 实际验证通过（CLI `--scope project` 隔离测试；`.agents/skills/`） | 实际验证通过（CLI `--scope project` 隔离测试；`.claude/skills/`） | 实际验证通过（工作区 `.agents/skills/` + CLI `--scope project` 隔离测试与同路径去重） | 项目级多宿主同路径自动去重已落地（Feature `009`） |
+| **全局安装** | 实际验证通过（`~/.codex/skills/`） | 实际验证通过（`~/.claude/skills/`） | **实际验证通过**（CLI `--target antigravity` 隔离测试 + 本机 `~/.gemini/config/skills/` 实证加载） | 默认目标仍保持 `codex,claude` 向后兼容；`--all-targets` 展开为三一等宿主 |
 | **相对路径** | 官方支持 | 官方支持（另支持 `${CLAUDE_SKILL_DIR}`） | 官方支持 | 统一按相对本 Skill 目录编写，禁止依赖 `${CLAUDE_SKILL_DIR}` |
-| **软链接** | 实际验证通过（本地目录） | 实际验证通过（本地目录） | **尚未确认**（社区报告部分版本可能跳过目录软链；官方提供 `skills.json` 替代） | Feature `009` 编码前必做真实 Antigravity 实测 |
+| **软链接** | 实际验证通过（本地目录） | 实际验证通过（本地目录） | **实际验证通过**（2026-12-21 本机零触碰实证：`~/.gemini/config/skills/open-code-review` 目录软链已被当前 Antigravity 会话原生加载） | 采用 ADR-0005 方案 A 无状态软链接；保留 `skills.json` 作为未来兜底 |
 | **References** | 官方支持 | 官方支持 | 实际验证通过 | 按需渐进加载 |
 | **Assets** | 官方支持 | 官方支持 | 官方支持 | 通过相对路径引用，三端一致 |
 | **Scripts** | 官方支持 | 官方支持 | 官方支持（受 Terminal Sandbox 约束） | 自包含 ESM `.mjs`（Node `>= 22.13`），零外部运行时依赖 |
@@ -66,19 +66,17 @@
 
 ## 4. 四目标目录规划表
 
-| 目标标识 | 全局目录（`--scope global`） | 项目级目录（`--scope project`，M2 规划） | 当前 CLI 状态 |
+| 目标标识 | 全局目录（`--scope global`） | 项目级目录（`--scope project`） | 当前 CLI 状态 |
 | --- | --- | --- | --- |
-| `codex` | `~/.codex/skills` | `<project>/.agents/skills` | 已支持（默认目标） |
-| `claude` | `~/.claude/skills` | `<project>/.claude/skills` | 已支持（默认目标） |
-| `antigravity` | `~/.gemini/config/skills`（备选 `skills.json` 受管片段） | `<project>/.agents/skills` | 规划中（M2 / Feature `009`，待前置实测） |
-| `agents` | `~/.agents/skills` | `<project>/.agents/skills` | 已支持（显式可选目标） |
+| `codex` | `~/.codex/skills` | `<project>/.agents/skills` | 已支持（默认目标 + 一等宿主） |
+| `claude` | `~/.claude/skills` | `<project>/.claude/skills` | 已支持（默认目标 + 一等宿主） |
+| `antigravity` | `~/.gemini/config/skills` | `<project>/.agents/skills` | 已支持（显式 `--target antigravity` 或 `--all-targets`） |
+| `agents` | `~/.agents/skills` | `<project>/.agents/skills` | 已支持（显式 `--target agents` 跨工具共享目录） |
 
 ---
 
-## 5. Antigravity 接入前置实测清单（Feature `009` 编码前执行）
+## 5. Antigravity 实测结论与待办项
 
-在向 CLI 落地 `antigravity` 目标前，须在用户授权下完成以下 3 项真实宿主验证并回填上表状态：
-
-1. **目录软链接发现实测**：验证 `~/.gemini/config/skills/<name>` 指向本仓 `skills/<name>` 时，Antigravity 是否稳定发现 `SKILL.md`、读取 `references/` 并执行 `scripts/`。
-2. **备选清单方案实测（如软链受限）**：验证 `~/.gemini/config/skills.json` 通过 `inherits` 引用独立受管文件 `~/.gemini/config/agent-skills.managed.json`（使用 `include_only`）能否实现零拷贝、零覆写用户配置的精准启停。
-3. **`disable-model-invocation: true` 行为实测**：确认 Antigravity 是否强制阻止隐式触发，以校准 `user-invoked` 校验提示。
+1. **目录软链接发现实测（已完成 · 2026-12-21）**：通过只读核查本机 `~/.gemini/config/skills/` 与当前 Antigravity 会话技能加载列表，实证 `open-code-review -> ../../../.agents/skills/open-code-review` 等目录软链接可被 Antigravity 原生发现加载，且优先级高于 `~/.agents/skills/`。据此 Feature `009` 正式采用 ADR-0005 方案 A（无状态直连软链接）。
+2. **`skills.json` 备选清单方案（保留备选）**：仅当未来 Antigravity 版本改变目录软链扫描行为时按 ADR-0005 启用。
+3. **`disable-model-invocation: true` 行为实测（待验证 · 留待 M6 实测）**：尚未在真实 Antigravity 中对 `user-invoked` Skill 做专项触发测试，兼容性矩阵继续诚实标注为“尚未确认”。

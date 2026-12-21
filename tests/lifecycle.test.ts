@@ -278,4 +278,153 @@ describe("skill lifecycle CLI (isolated sandbox)", () => {
     expect(rules.has("link-exists")).toBe(true);
     expect(rules.has("portability-escape")).toBe(true);
   });
+
+  it("installs, lists, doctors, protects, and uninstalls Antigravity global skills and supports --all-targets", () => {
+    createSkill({ repoRoot, homeDir, name: "tri-skill" });
+
+    const allRes = installSkills({ repoRoot, homeDir, names: ["tri-skill"], allTargets: true });
+    expect(allRes.scope).toBe("global");
+    expect(allRes.hasConflicts).toBe(false);
+    expect(allRes.actions.map((a) => `${a.target}:${a.status}`)).toEqual([
+      "codex:linked",
+      "claude:linked",
+      "antigravity:linked",
+    ]);
+
+    const agyLink = path.join(homeDir, ".gemini", "config", "skills", "tri-skill");
+    expect(fs.lstatSync(agyLink).isSymbolicLink()).toBe(true);
+    // --all-targets targets primary hosts only and must not pollute ~/.agents/skills
+    expect(fs.existsSync(path.join(homeDir, ".agents", "skills", "tri-skill"))).toBe(false);
+
+    const listed = listSkills({ repoRoot, homeDir, allTargets: true });
+    expect(listed[0]?.targets).toEqual({
+      codex: "linked-managed",
+      claude: "linked-managed",
+      antigravity: "linked-managed",
+    });
+
+    const report = doctorSkills({ repoRoot, homeDir });
+    expect(report.targets).toEqual(["codex", "claude", "antigravity", "agents"]);
+    expect(report.summary.linkedManaged).toBe(3);
+
+    // Real user directory in ~/.gemini/config/skills/ must be protected on install and uninstall
+    createSkill({ repoRoot, homeDir, name: "user-agy-dir" });
+    const realAgyDir = path.join(homeDir, ".gemini", "config", "skills", "user-agy-dir");
+    fs.mkdirSync(realAgyDir, { recursive: true });
+    fs.writeFileSync(path.join(realAgyDir, "KEEP.md"), "safe", "utf8");
+
+    const conflictInstall = installSkills({
+      repoRoot,
+      homeDir,
+      names: ["user-agy-dir"],
+      targets: ["antigravity"],
+    });
+    expect(conflictInstall.hasConflicts).toBe(true);
+    expect(conflictInstall.actions[0]?.status).toBe("conflict");
+
+    const uninstallRes = uninstallSkills({
+      repoRoot,
+      homeDir,
+      names: ["tri-skill", "user-agy-dir"],
+      targets: ["antigravity"],
+    });
+    expect(uninstallRes.hasConflicts).toBe(true);
+    expect(uninstallRes.actions.find((a) => a.skill === "tri-skill")?.status).toBe("removed");
+    expect(uninstallRes.actions.find((a) => a.skill === "user-agy-dir")?.status).toBe(
+      "skipped-protected",
+    );
+    expect(fs.existsSync(path.join(realAgyDir, "KEEP.md"))).toBe(true);
+    expect(fs.existsSync(agyLink)).toBe(false);
+  });
+
+  it("supports project-scope install/list/doctor/uninstall with shared-path deduplication and repo self-guard", () => {
+    createSkill({ repoRoot, homeDir, name: "proj-skill" });
+    const projectDir = path.join(tmpRoot, "sample-app");
+    fs.mkdirSync(projectDir, { recursive: true });
+
+    const installRes = installSkills({
+      repoRoot,
+      homeDir,
+      names: ["proj-skill"],
+      allTargets: true,
+      scope: "project",
+      projectDir,
+    });
+    expect(installRes.scope).toBe("project");
+    expect(installRes.hasConflicts).toBe(false);
+    // codex + antigravity share <project>/.agents/skills -> deduplicated to 2 physical actions
+    expect(installRes.actions).toHaveLength(2);
+    expect(installRes.actions[0]).toMatchObject({
+      target: "codex",
+      sharedTargets: ["codex", "antigravity"],
+      status: "linked",
+      entryPath: path.join(projectDir, ".agents", "skills", "proj-skill"),
+    });
+    expect(installRes.actions[1]).toMatchObject({
+      target: "claude",
+      sharedTargets: ["claude"],
+      status: "linked",
+      entryPath: path.join(projectDir, ".claude", "skills", "proj-skill"),
+    });
+
+    const listed = listSkills({
+      repoRoot,
+      homeDir,
+      allTargets: true,
+      scope: "project",
+      projectDir,
+    });
+    expect(listed[0]?.targets).toEqual({
+      codex: "linked-managed",
+      claude: "linked-managed",
+      antigravity: "linked-managed",
+    });
+
+    const doctorRes = doctorSkills({ repoRoot, homeDir, scope: "project", projectDir });
+    expect(doctorRes.scope).toBe("project");
+    expect(doctorRes.summary.linkedManaged).toBe(2);
+    expect(doctorRes.crossTargetIssues).toHaveLength(0);
+
+    const uninstallRes = uninstallSkills({
+      repoRoot,
+      homeDir,
+      names: ["proj-skill"],
+      allTargets: true,
+      scope: "project",
+      projectDir,
+    });
+    expect(uninstallRes.hasConflicts).toBe(false);
+    expect(uninstallRes.actions.map((a) => a.status)).toEqual(["removed", "removed"]);
+
+    // Guardrails: reject --project with global scope, non-existent projectDir, and management repoRoot
+    expect(() =>
+      installSkills({
+        repoRoot,
+        homeDir,
+        names: ["proj-skill"],
+        scope: "global",
+        projectDir,
+      }),
+    ).toThrow(/--project 仅适用于 --scope project/);
+
+    expect(() =>
+      installSkills({
+        repoRoot,
+        homeDir,
+        names: ["proj-skill"],
+        scope: "project",
+        projectDir: path.join(tmpRoot, "does-not-exist"),
+      }),
+    ).toThrow(/项目目录不存在/);
+
+    expect(() =>
+      installSkills({
+        repoRoot,
+        homeDir,
+        names: ["proj-skill"],
+        scope: "project",
+        projectDir: repoRoot,
+      }),
+    ).toThrow(/禁止对管理仓库自身执行项目级安装\/卸载/);
+  });
 });

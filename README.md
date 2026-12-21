@@ -22,16 +22,19 @@ pnpm verify                          # 依次执行 Biome、tsc、Vitest、构�
 ### 当前已可用的生命周期命令
 
 ```bash
-pnpm skills:list                     # 列出 skills/ 下所有 Skill 及各目标安装状态
-pnpm skills:create <name>            # 创建新 Skill 骨架及独立 evals/<name>/ 评估骨架
-pnpm skills:install <name>           # 软链接安装（当前默认目标：codex,claude；可选 --target agents）
-pnpm skills:install --all            # 批量幂等安装全部通用 Skill（支持 --dry-run）
-pnpm skills:uninstall <name>         # 仅移除确认归属本仓的受管软链接（绝不删用户目录）
-pnpm skills:validate [name]          # 执行 Tier 1 静态校验（结构、策略同步、路径、密钥、版本）
-pnpm skills:doctor                   # 只读巡检受管链接、失效链接、冲突与跨目标重复
+pnpm skills:list                                        # 列出 skills/ 下所有 Skill 及各目标安装状态
+pnpm skills:create <name>                               # 创建新 Skill 骨架及独立 evals/<name>/ 评估骨架
+pnpm skills:install <name>                              # 软链接安装（默认目标：codex,claude）
+pnpm skills:install <name> --target antigravity         # 安装到 Google Antigravity (~/.gemini/config/skills/)
+pnpm skills:install <name> --all-targets                # 一次安装到三一等宿主（codex,claude,antigravity）
+pnpm skills:install <name> --scope project --project <dir> --all-targets  # 项目级安装（同路径自动去重）
+pnpm skills:install --all                               # 批量幂等安装全部通用 Skill（支持 --dry-run）
+pnpm skills:uninstall <name>                            # 仅移除确认归属本仓的受管软链接（绝不删用户目录）
+pnpm skills:validate [name]                             # 执行 Tier 1 静态校验（结构、策略同步、路径、密钥、版本）
+pnpm skills:doctor                                      # 只读巡检 codex/claude/antigravity/agents 链接与冲突
 ```
 
-> **三端安装支持说明**：当前 CLI 已支持 `codex`（`~/.codex/skills/`）、`claude`（`~/.claude/skills/`）与 `agents`（`~/.agents/skills/`）；Google Antigravity 官方目标 `--target antigravity`（`~/.gemini/config/skills/`）、`--all-targets` 与项目级作用域 `--scope project` 正在 **M2（Feature `009`）** 规划交付中，详见 [多宿主兼容性矩阵](docs/host-compatibility.md)。
+> **三端安装支持说明**：CLI 已完整支持 `codex`（`~/.codex/skills/`）、`claude`（`~/.claude/skills/`）、`antigravity`（`~/.gemini/config/skills/`）与跨工具共享目录 `agents`（`~/.agents/skills/`），并支持 `--all-targets` 与 `--scope project` 同路径去重；默认目标继续保持 `codex,claude` 向后兼容，详见 [多宿主兼容性矩阵](docs/host-compatibility.md)。
 
 ## 核心原则
 

@@ -1,23 +1,37 @@
 import fs from "node:fs";
 import path from "node:path";
-import { DEFAULT_INSTALL_TARGETS, type InstallTarget } from "../index.js";
+import { listSkillDirNames } from "../core/discovery.js";
+import { resolveTargetSkillsDir, resolveUniqueTargetDirs } from "../hosts/registry.js";
+import {
+  ALL_INSTALL_TARGETS,
+  DEFAULT_INSTALL_TARGETS,
+  type InstallScope,
+  type InstallTarget,
+  PRIMARY_HOST_TARGETS,
+  type TargetResolutionContext,
+} from "../hosts/types.js";
 import { formatFrontmatter, parseFrontmatter } from "../lib/frontmatter.js";
 import {
   createRepoContext,
   getEvalsDir,
   getSkillsDir,
-  getTargetDir,
+  isSameOrInsidePath,
   type RepoContext,
 } from "../lib/paths.js";
 import { inspectTargetEntry, type TargetEntryState } from "../lib/symlink.js";
-import { installTargetSchema, skillFrontmatterSchema, skillNameSchema } from "../schemas/skill.js";
+import {
+  installScopeSchema,
+  installTargetSchema,
+  skillFrontmatterSchema,
+  skillNameSchema,
+} from "../schemas/skill.js";
 import {
   type ValidateResult,
   type ValidationIssue,
   validateSkillRepository,
 } from "../validators/skill-validator.js";
 
-export const DOCTOR_DEFAULT_TARGETS: readonly InstallTarget[] = ["codex", "claude", "agents"];
+export const DOCTOR_DEFAULT_TARGETS: readonly InstallTarget[] = [...ALL_INSTALL_TARGETS];
 
 export function parseTargets(rawTargets?: string[]): InstallTarget[] {
   if (!rawTargets || rawTargets.length === 0) {
@@ -30,30 +44,98 @@ export function parseTargets(rawTargets?: string[]): InstallTarget[] {
       if (!trimmed) continue;
       const parsed = installTargetSchema.safeParse(trimmed);
       if (!parsed.success) {
-        throw new Error(`不支持的安装目标: "${trimmed}"（可选值：codex, claude, agents）`);
+        throw new Error(
+          `不支持的安装目标: "${trimmed}"（可选值：${ALL_INSTALL_TARGETS.join(", ")}）`,
+        );
       }
       unique.add(parsed.data);
     }
   }
   if (unique.size === 0) {
-    throw new Error("至少需要指定一个安装目标（codex, claude, agents）");
+    throw new Error(`至少需要指定一个安装目标（${ALL_INSTALL_TARGETS.join(", ")}）`);
   }
   return [...unique];
 }
 
-function listSkillDirNames(repoRoot: string): string[] {
-  const skillsDir = getSkillsDir(repoRoot);
-  if (!fs.existsSync(skillsDir)) {
-    return [];
+export function parseScope(rawScope?: string): InstallScope {
+  if (rawScope === undefined) {
+    return "global";
   }
-  const entries = fs.readdirSync(skillsDir, { withFileTypes: true });
-  return entries
-    .filter(
-      (entry) => !entry.name.startsWith(".") && (entry.isDirectory() || entry.isSymbolicLink()),
-    )
-    .map((entry) => entry.name)
-    .filter((name) => fs.existsSync(path.join(skillsDir, name, "SKILL.md")))
-    .sort();
+  const parsed = installScopeSchema.safeParse(rawScope.trim());
+  if (!parsed.success) {
+    throw new Error(`不支持的作用域: "${rawScope}"（可选值：global, project）`);
+  }
+  return parsed.data;
+}
+
+export interface ResolveTargetsOptions {
+  rawTargets?: string[];
+  allTargets?: boolean;
+  defaultTargets?: readonly InstallTarget[];
+}
+
+export function resolveCommandTargets(options: ResolveTargetsOptions = {}): InstallTarget[] {
+  const hasExplicitTargets = Boolean(options.rawTargets && options.rawTargets.length > 0);
+  if (options.allTargets && hasExplicitTargets) {
+    throw new Error("不能同时指定 --target 与 --all-targets");
+  }
+  if (options.allTargets) {
+    return [...PRIMARY_HOST_TARGETS];
+  }
+  if (hasExplicitTargets) {
+    return parseTargets(options.rawTargets);
+  }
+  return [...(options.defaultTargets ?? DEFAULT_INSTALL_TARGETS)];
+}
+
+export interface ScopeOptions {
+  scope?: InstallScope;
+  projectDir?: string;
+}
+
+function resolveScopeContext(
+  ctx: RepoContext,
+  options: ScopeOptions & { allowManagementRepo: boolean },
+): TargetResolutionContext {
+  const scope = options.scope ?? "global";
+  const explicitProjectDir = options.projectDir ?? ctx.projectDir;
+
+  if (scope === "global") {
+    if (explicitProjectDir !== undefined) {
+      throw new Error("--project 仅适用于 --scope project，不能与 --scope global 同时使用");
+    }
+    return { homeDir: ctx.homeDir, scope: "global" };
+  }
+
+  const effectiveProjectDir = path.resolve(explicitProjectDir ?? process.cwd());
+  if (!fs.existsSync(effectiveProjectDir) || !fs.statSync(effectiveProjectDir).isDirectory()) {
+    throw new Error(`项目目录不存在或不是有效目录: "${effectiveProjectDir}"`);
+  }
+
+  if (!options.allowManagementRepo && isSameOrInsidePath(effectiveProjectDir, ctx.repoRoot)) {
+    throw new Error(
+      `禁止对管理仓库自身执行项目级安装/卸载，以免污染开发专用 .agents/skills/ 目录: "${effectiveProjectDir}"`,
+    );
+  }
+
+  return {
+    homeDir: ctx.homeDir,
+    scope: "project",
+    projectDir: effectiveProjectDir,
+  };
+}
+
+function resolveOptionTargets(
+  options: { targets?: InstallTarget[]; allTargets?: boolean },
+  defaultTargets: readonly InstallTarget[],
+): InstallTarget[] {
+  if (options.allTargets && options.targets && options.targets.length > 0) {
+    throw new Error("不能同时指定 targets 与 allTargets");
+  }
+  if (options.allTargets) {
+    return [...PRIMARY_HOST_TARGETS];
+  }
+  return options.targets ?? [...defaultTargets];
 }
 
 function assertValidSkillName(name: string): string {
@@ -201,13 +283,19 @@ export interface ListSkillItem {
   parseError?: string;
 }
 
-export interface ListSkillsOptions extends Partial<RepoContext> {
+export interface ListSkillsOptions extends Partial<RepoContext>, ScopeOptions {
   targets?: InstallTarget[];
+  allTargets?: boolean;
 }
 
 export function listSkills(options: ListSkillsOptions = {}): ListSkillItem[] {
   const ctx = createRepoContext(options);
-  const targets = options.targets ?? [...DEFAULT_INSTALL_TARGETS];
+  const targets = resolveOptionTargets(options, DEFAULT_INSTALL_TARGETS);
+  const scopeCtx = resolveScopeContext(ctx, {
+    scope: options.scope,
+    projectDir: options.projectDir,
+    allowManagementRepo: true,
+  });
   const skillsDir = getSkillsDir(ctx.repoRoot);
 
   return listSkillDirNames(ctx.repoRoot).map((name) => {
@@ -248,7 +336,7 @@ export function listSkills(options: ListSkillsOptions = {}): ListSkillItem[] {
     const targetStatuses: Record<string, TargetEntryState> = {};
     for (const target of targets) {
       targetStatuses[target] = inspectTargetEntry(
-        getTargetDir(ctx.homeDir, target),
+        resolveTargetSkillsDir(target, scopeCtx),
         name,
         ctx.repoRoot,
       ).state;
@@ -269,20 +357,23 @@ export type InstallActionStatus = "linked" | "would-link" | "already-linked" | "
 export interface InstallAction {
   skill: string;
   target: InstallTarget;
+  sharedTargets: InstallTarget[];
   status: InstallActionStatus;
   entryPath: string;
   sourcePath: string;
   reason?: string;
 }
 
-export interface InstallSkillsOptions extends Partial<RepoContext> {
+export interface InstallSkillsOptions extends Partial<RepoContext>, ScopeOptions {
   names?: string[];
   all?: boolean;
   targets?: InstallTarget[];
+  allTargets?: boolean;
   dryRun?: boolean;
 }
 
 export interface InstallSkillsResult {
+  scope: InstallScope;
   dryRun: boolean;
   actions: InstallAction[];
   hasConflicts: boolean;
@@ -314,7 +405,13 @@ function resolveRequestedSkills(
 
 export function installSkills(options: InstallSkillsOptions): InstallSkillsResult {
   const ctx = createRepoContext(options);
-  const targets = options.targets ?? [...DEFAULT_INSTALL_TARGETS];
+  const targets = resolveOptionTargets(options, DEFAULT_INSTALL_TARGETS);
+  const scopeCtx = resolveScopeContext(ctx, {
+    scope: options.scope,
+    projectDir: options.projectDir,
+    allowManagementRepo: false,
+  });
+  const uniqueTargetDirs = resolveUniqueTargetDirs(targets, scopeCtx);
   const dryRun = options.dryRun ?? false;
   const skillNames = resolveRequestedSkills(ctx.repoRoot, options.names, options.all);
   const actions: InstallAction[] = [];
@@ -322,14 +419,14 @@ export function installSkills(options: InstallSkillsOptions): InstallSkillsResul
 
   for (const skill of skillNames) {
     const sourcePath = path.join(getSkillsDir(ctx.repoRoot), skill);
-    for (const target of targets) {
-      const targetDir = getTargetDir(ctx.homeDir, target);
-      const inspection = inspectTargetEntry(targetDir, skill, ctx.repoRoot);
+    for (const resolvedTarget of uniqueTargetDirs) {
+      const inspection = inspectTargetEntry(resolvedTarget.dir, skill, ctx.repoRoot);
 
       if (inspection.state === "linked-managed") {
         actions.push({
           skill,
-          target,
+          target: resolvedTarget.target,
+          sharedTargets: resolvedTarget.sharedTargets,
           status: "already-linked",
           entryPath: inspection.entryPath,
           sourcePath,
@@ -341,7 +438,8 @@ export function installSkills(options: InstallSkillsOptions): InstallSkillsResul
         hasConflicts = true;
         actions.push({
           skill,
-          target,
+          target: resolvedTarget.target,
+          sharedTargets: resolvedTarget.sharedTargets,
           status: "conflict",
           entryPath: inspection.entryPath,
           sourcePath,
@@ -356,13 +454,14 @@ export function installSkills(options: InstallSkillsOptions): InstallSkillsResul
       }
 
       if (!dryRun) {
-        fs.mkdirSync(targetDir, { recursive: true });
+        fs.mkdirSync(resolvedTarget.dir, { recursive: true });
         fs.symlinkSync(sourcePath, inspection.entryPath, "dir");
       }
 
       actions.push({
         skill,
-        target,
+        target: resolvedTarget.target,
+        sharedTargets: resolvedTarget.sharedTargets,
         status: dryRun ? "would-link" : "linked",
         entryPath: inspection.entryPath,
         sourcePath,
@@ -370,7 +469,7 @@ export function installSkills(options: InstallSkillsOptions): InstallSkillsResul
     }
   }
 
-  return { dryRun, actions, hasConflicts };
+  return { scope: scopeCtx.scope, dryRun, actions, hasConflicts };
 }
 
 export type UninstallActionStatus =
@@ -384,19 +483,22 @@ export type UninstallActionStatus =
 export interface UninstallAction {
   skill: string;
   target: InstallTarget;
+  sharedTargets: InstallTarget[];
   status: UninstallActionStatus;
   entryPath: string;
   reason?: string;
 }
 
-export interface UninstallSkillsOptions extends Partial<RepoContext> {
+export interface UninstallSkillsOptions extends Partial<RepoContext>, ScopeOptions {
   names?: string[];
   all?: boolean;
   targets?: InstallTarget[];
+  allTargets?: boolean;
   dryRun?: boolean;
 }
 
 export interface UninstallSkillsResult {
+  scope: InstallScope;
   dryRun: boolean;
   actions: UninstallAction[];
   hasConflicts: boolean;
@@ -419,7 +521,13 @@ function collectStaleManagedNames(targetDir: string, repoRoot: string): string[]
 
 export function uninstallSkills(options: UninstallSkillsOptions): UninstallSkillsResult {
   const ctx = createRepoContext(options);
-  const targets = options.targets ?? [...DEFAULT_INSTALL_TARGETS];
+  const targets = resolveOptionTargets(options, DEFAULT_INSTALL_TARGETS);
+  const scopeCtx = resolveScopeContext(ctx, {
+    scope: options.scope,
+    projectDir: options.projectDir,
+    allowManagementRepo: false,
+  });
+  const uniqueTargetDirs = resolveUniqueTargetDirs(targets, scopeCtx);
   const dryRun = options.dryRun ?? false;
   const actions: UninstallAction[] = [];
   let hasConflicts = false;
@@ -427,11 +535,8 @@ export function uninstallSkills(options: UninstallSkillsOptions): UninstallSkill
   let explicitNames: string[] = [];
   if (options.all) {
     const allNames = new Set<string>(listSkillDirNames(ctx.repoRoot));
-    for (const target of targets) {
-      for (const stale of collectStaleManagedNames(
-        getTargetDir(ctx.homeDir, target),
-        ctx.repoRoot,
-      )) {
+    for (const resolvedTarget of uniqueTargetDirs) {
+      for (const stale of collectStaleManagedNames(resolvedTarget.dir, ctx.repoRoot)) {
         allNames.add(stale);
       }
     }
@@ -444,14 +549,14 @@ export function uninstallSkills(options: UninstallSkillsOptions): UninstallSkill
   }
 
   for (const skill of explicitNames) {
-    for (const target of targets) {
-      const targetDir = getTargetDir(ctx.homeDir, target);
-      const inspection = inspectTargetEntry(targetDir, skill, ctx.repoRoot);
+    for (const resolvedTarget of uniqueTargetDirs) {
+      const inspection = inspectTargetEntry(resolvedTarget.dir, skill, ctx.repoRoot);
 
       if (inspection.state === "missing") {
         actions.push({
           skill,
-          target,
+          target: resolvedTarget.target,
+          sharedTargets: resolvedTarget.sharedTargets,
           status: "not-installed",
           entryPath: inspection.entryPath,
         });
@@ -464,7 +569,8 @@ export function uninstallSkills(options: UninstallSkillsOptions): UninstallSkill
         }
         actions.push({
           skill,
-          target,
+          target: resolvedTarget.target,
+          sharedTargets: resolvedTarget.sharedTargets,
           status: dryRun ? "would-remove" : "removed",
           entryPath: inspection.entryPath,
         });
@@ -477,7 +583,8 @@ export function uninstallSkills(options: UninstallSkillsOptions): UninstallSkill
         }
         actions.push({
           skill,
-          target,
+          target: resolvedTarget.target,
+          sharedTargets: resolvedTarget.sharedTargets,
           status: dryRun ? "would-remove-stale" : "removed-stale",
           entryPath: inspection.entryPath,
           reason: "已清理指向本仓已移除 Skill 的失效受管链接",
@@ -488,7 +595,8 @@ export function uninstallSkills(options: UninstallSkillsOptions): UninstallSkill
       hasConflicts = true;
       actions.push({
         skill,
-        target,
+        target: resolvedTarget.target,
+        sharedTargets: resolvedTarget.sharedTargets,
         status: "skipped-protected",
         entryPath: inspection.entryPath,
         reason:
@@ -501,7 +609,7 @@ export function uninstallSkills(options: UninstallSkillsOptions): UninstallSkill
     }
   }
 
-  return { dryRun, actions, hasConflicts };
+  return { scope: scopeCtx.scope, dryRun, actions, hasConflicts };
 }
 
 export type { ValidationIssue };
@@ -522,6 +630,7 @@ export function validateSkills(options: ValidateSkillsOptions = {}): ValidateSki
 
 export interface DoctorEntry {
   target: InstallTarget;
+  sharedTargets: InstallTarget[];
   name: string;
   state: TargetEntryState;
   entryPath: string;
@@ -535,6 +644,7 @@ export interface CrossTargetIssue {
 }
 
 export interface DoctorReport {
+  scope: InstallScope;
   targets: InstallTarget[];
   entries: DoctorEntry[];
   summary: {
@@ -547,31 +657,38 @@ export interface DoctorReport {
   crossTargetIssues: CrossTargetIssue[];
 }
 
-export interface DoctorOptions extends Partial<RepoContext> {
+export interface DoctorOptions extends Partial<RepoContext>, ScopeOptions {
   targets?: InstallTarget[];
+  allTargets?: boolean;
 }
 
 export function doctorSkills(options: DoctorOptions = {}): DoctorReport {
   const ctx = createRepoContext(options);
-  const targets = options.targets ?? [...DOCTOR_DEFAULT_TARGETS];
+  const targets = resolveOptionTargets(options, DOCTOR_DEFAULT_TARGETS);
+  const scopeCtx = resolveScopeContext(ctx, {
+    scope: options.scope,
+    projectDir: options.projectDir,
+    allowManagementRepo: true,
+  });
+  const uniqueTargetDirs = resolveUniqueTargetDirs(targets, scopeCtx);
   const entries: DoctorEntry[] = [];
   const byName = new Map<string, DoctorEntry[]>();
 
-  for (const target of targets) {
-    const targetDir = getTargetDir(ctx.homeDir, target);
-    if (!fs.existsSync(targetDir)) continue;
+  for (const resolvedTarget of uniqueTargetDirs) {
+    if (!fs.existsSync(resolvedTarget.dir)) continue;
 
-    for (const entryName of fs.readdirSync(targetDir).sort()) {
+    for (const entryName of fs.readdirSync(resolvedTarget.dir).sort()) {
       if (entryName.startsWith(".")) continue;
-      const entryPath = path.join(targetDir, entryName);
+      const entryPath = path.join(resolvedTarget.dir, entryName);
       const stats = fs.lstatSync(entryPath);
       if (!stats.isSymbolicLink() && !stats.isDirectory()) {
         continue;
       }
 
-      const inspection = inspectTargetEntry(targetDir, entryName, ctx.repoRoot);
+      const inspection = inspectTargetEntry(resolvedTarget.dir, entryName, ctx.repoRoot);
       const record: DoctorEntry = {
-        target,
+        target: resolvedTarget.target,
+        sharedTargets: resolvedTarget.sharedTargets,
         name: entryName,
         state: inspection.state,
         entryPath: inspection.entryPath,
@@ -607,6 +724,7 @@ export function doctorSkills(options: DoctorOptions = {}): DoctorReport {
   crossTargetIssues.sort((a, b) => a.name.localeCompare(b.name));
 
   return {
+    scope: scopeCtx.scope,
     targets,
     entries,
     summary: {
