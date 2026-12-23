@@ -1,9 +1,11 @@
 # agent-skills 分阶段实施路线与验收标准
 
-> **当前进度（2026-12-21）**：
+> **当前进度（2026-12-23）**：
 > - **v1 历史基线（Phase 0–5C）**：主流程全部完成，`skills/frontend-init/` 已交付至 **v0.4.0**。
 > - **v2 工程化升级（M1–M6）**：**M1–M6（Feature `008`–`013`）已全部完成验收**（见 [v2 升级设计包](v2-upgrade/04-speckit-and-roadmap.md) 与 [新增通用 Skill 标准开发手册](new-skill-playbook.md)），仓库已全面就绪支撑 Codex / Claude Code / Google Antigravity 三端通用 Skill 长期持续研发。
+> - **`frontend-init` 深度演进（Feature `015`–`017` → `v0.7.0`）**：Phase 1–3 全部完成验收——落地 Next.js App Router 全链路、现代/存量工具链探测与 5 类反例诊断（`015`）、G02 `#/*`/反 barrel/根目录布局与 G06 逐叶子路由棘轮（`016`）、Monorepo `--workspace` 子应用创建 + 模块化 `--modules` 增量补齐 + 2026 现代工程准则（`017`）（见 [v0.5 优化总体设计](frontend-init/v0.5-optimization-design.md)）。
 > - **通用 `logging` Skill（Feature `014`、`016`–`018`）**：Phase 0 架构设计（[docs/logging/](logging/README.md)）已完成并获确认，**Feature `014`（`v0.1.0` 核心基线）与 Feature `016`（`v0.2.0` GLA 参考栈 + 3 个确定性只读 `.mjs` 校验脚本 + Tier 2 CI，顺延避开并行 `015`）已交付验收**，后续按 `017`（多语言 + K8s）→ `018`（异构存储与全栈扩展）渐进演进。
+> - **前置需求探索、方案比选与 PRD 技能集（Feature `019` → `v0.1.0`）**：基于已确认的 [前置需求技能集设计](upstream-req-skills-design.md) 完成 `brainstorming`（`model-invoked`）、`grill-with-docs`（`user-invoked`）、`to-prd`（`user-invoked`）三个通用 `guidance` 技能的工程化适配、MIT 溯源、35 条评估基线与隔离多宿主回归验收（Tier 1 全部通过；Tier 2 不适用；三端真实宿主 Tier 3 待验证）。
 
 ---
 
@@ -17,6 +19,17 @@
 | `016-logging-gla-stack-and-scripts` | `v0.2.0` | 已完成（Tier 1 + 脱离仓库隔离脚本实测通过；Docker 镜像内验证已接入 Tier 2 CI；三端真实宿主 Tier 3 待验证） | `analytics-alerting.md`、3 份 P0 基础设施适配器（Alloy/Loki/Compose+Proxy）、`assets/`（GLA 栈、Nginx/Caddy/宝塔反代、jq/LogQL）、3 个纯 `node:*` 只读 `.mjs` 校验脚本、`tests/logging-scripts.test.ts` 与 `.github/workflows/logging-artifact-verify.yml` | `014` |
 | `017-logging-polyglot-and-k8s` | `v0.3.0` | 规划中 | Python / Go / Java 适配器、Fluent Bit / OTel Collector、Kubernetes DaemonSet 与多主机采集 | `016` |
 | `018-logging-enterprise-backends` | `v0.4.0` | 规划中 | Elasticsearch / OpenSearch / ClickHouse / 云托管日志、.NET / PHP / Rust / 前端受控上报、`systemd/journald` | `017` |
+
+---
+
+## 0B. 前置需求探索、方案比选与 PRD 技能集（Feature `019`）
+
+> 设计依据、上游快照 SHA 与配套能力取舍见 [前置需求技能集设计](upstream-req-skills-design.md) 与 [specs/019-upstream-req-skills/](../specs/019-upstream-req-skills/spec.md)。
+
+| Feature | 目标版本 | 状态 | 核心交付物 | 依赖 |
+| --- | --- | --- | --- | --- |
+| `019-upstream-req-skills` | `v0.1.0`（每包独立记版） | 已完成（Tier 1 严格校验与隔离多宿主回归通过；Tier 2 纯 `guidance` 不适用；Tier 3 `cases-defined` & `schema-valid`，三端真实宿主会话实测待验证） | `skills/brainstorming/`（`model-invoked`：动机探索、2–3 方案强制比选、分节确认、四项规格自检 + Builder Check）、`skills/grill-with-docs/`（`user-invoked`：查证先行决策树追问、默认只读、受控纯领域词典与三重门槛 ADR）、`skills/to-prd/`（`user-invoked`：零重访 9 节 PRD 综合、测试接缝核对、四要素受控可选发布）、每包独立 MIT `LICENSE` 与 `upstream-attribution.md`、`evals/{brainstorming,grill-with-docs,to-prd}/evals.json` 及 `tests/upstream-req-skills-compat.test.ts` | v2 基线（M1–M6） |
+| 后续可选配套能力（未占号） | 待规划 | 留待后续独立 Feature 评估 | `to-tickets`（纵向拆票）、`zoom-out`（只读代码领域导览）、`improve-codebase-architecture`（模块深化与架构评审）、`research`、`to-questionnaire`、`handoff` | `019` |
 
 ---
 

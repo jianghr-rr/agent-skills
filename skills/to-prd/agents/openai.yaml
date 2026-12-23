@@ -1,0 +1,5 @@
+interface:
+  display_name: "To PRD"
+  short_description: "Explicitly synthesize settled discussions and domain language into a 9-section PRD draft with gated optional tracker publishing."
+policy:
+  allow_implicit_invocation: false

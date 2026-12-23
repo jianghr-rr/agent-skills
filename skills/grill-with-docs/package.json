@@ -1,0 +1,7 @@
+{
+  "name": "@local-skill/grill-with-docs",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "description": "Conducts a user-invoked Socratic design-tree interview grounded in codebase facts to surface hidden assumptions and edge cases, with optional user-authorized domain glossary and ADR updates. Invoke explicitly when stress-testing a plan, clarifying domain rules, or curating project terminology; default read-only, and not for passive glossary summaries or unrequested background interruption."
+}

@@ -1,0 +1,5 @@
+interface:
+  display_name: "Grill with Docs"
+  short_description: "Explicitly run a codebase-grounded Socratic decision-tree interview (read-only by default, optional authorized glossary/ADR updates)."
+policy:
+  allow_implicit_invocation: false

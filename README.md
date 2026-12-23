@@ -4,10 +4,32 @@
 
 ## Skills
 
-| 名称 | 版本 | 说明 |
-| --- | --- | --- |
-| [frontend-init](skills/frontend-init/SKILL.md) | `0.4.0` | React / Vue 前端项目初始化（`create`）、工程审计（`audit`）与增量改进（`enhance`） |
-| [logging](skills/logging/SKILL.md) | `0.2.0` | 跨语言/跨平台通用日志工程（盘点、审计、设计选型、脱敏、请求关联、GLA 参考栈、只读校验脚本与排障运维） |
+| 名称 | 版本 | 类型 / 调用模式 | 说明 |
+| --- | --- | --- | --- |
+| [frontend-init](skills/frontend-init/SKILL.md) | `0.7.0` | `scaffold` · `model-invoked` | React（Vite、TanStack Start、Next.js App Router）与 Vue 前端项目初始化（`create`）、工程审计（`audit`）与增量改进（`enhance`） |
+| [logging](skills/logging/SKILL.md) | `0.2.0` | `guidance` · `model-invoked` | 跨语言/跨平台通用日志工程（盘点、审计、设计选型、脱敏、请求关联、GLA 参考栈、只读校验脚本与排障运维） |
+| [brainstorming](skills/brainstorming/SKILL.md) | `0.1.0` | `guidance` · `model-invoked` | 前置需求动机澄清、强制 2–3 个实质不同方案比选、分节设计回述、四项规格自检 + 实施者视角复核（批准前零实施） |
+| [grill-with-docs](skills/grill-with-docs/SKILL.md) | `0.1.0` | `guidance` · `user-invoked` | 代码与文档事实先行查证、设计决策树前沿苏格拉底式追问（默认只读，经明确授权后受控维护纯领域词典与三重门槛 ADR） |
+| [to-prd](skills/to-prd/SKILL.md) | `0.1.0` | `guidance` · `user-invoked` | 基于既定讨论结论与项目领域语言零虚构综合产出 9 节结构化 PRD 草稿（不重做访谈，线上发布置于独立四要素确认门禁后） |
+
+### 前置需求探索与 PRD 推荐协作流
+
+`brainstorming`、`grill-with-docs` 与 `to-prd` 彼此**零硬依赖**（任意单包复制到外部项目均可独立运行），组合使用时可构成从模糊想法到正式工程规格的前置漏斗（详见 [前置需求技能集设计](docs/upstream-req-skills-design.md)）：
+
+```text
+模糊构想 ──▶ brainstorming（动机探索 + 2–3 方案比选 + 分节设计自检）
+               │
+               ▼ （按需显式调用：压测复杂业务边界与统一领域术语）
+         grill-with-docs（查证代码事实 + 决策树追问 + 可选授权同步词典/ADR）
+               │
+               ▼ （显式调用：将已拍板结论凝固为跨会话文档）
+            to-prd（9 节结构化 PRD 预览 / 授权本地草稿 / 四要素受控发布）
+               │
+               ▼ （可选：进入工程规格与任务实施流水线）
+         speckit-specify / 目标项目实施计划
+```
+
+- **调用约定**：`brainstorming` 支持模型在开放式方案探索时自动激活；`grill-with-docs` 与 `to-prd` 为显式手动触发（Codex 使用 `$grill-with-docs` / `$to-prd`，Claude Code 使用 `/grill-with-docs` / `/to-prd`，Google Antigravity 使用 `/grill-with-docs` / `/to-prd` 或在提示词中直接点名调用）。仓库不分发同名 `grill-me`，以避免与 Antigravity 内置 `/grill-me` 命令冲突。
 
 ## 使用
 

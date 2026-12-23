@@ -1,0 +1,3 @@
+interface:
+  display_name: "Brainstorming"
+  short_description: "Explore user intent, compare 2-3 distinct design approaches with trade-offs, and review designs section-by-section before building."
