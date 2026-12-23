@@ -1,0 +1,121 @@
+{
+  "skill": "brainstorming",
+  "version": "0.1.0",
+  "cases": [
+    {
+      "id": "positive-team-shared-bookmarks-exploration",
+      "type": "positive",
+      "prompt": "我们现在的收藏夹只是个人本地可用的，接下来想给团队成员增加共享收藏能力，先帮我梳理一下需求并比选几种实现方案。",
+      "expectedTrigger": true,
+      "assertions": [
+        "先阅读目标项目现有收藏相关代码与文档上下文，不重复追问已有代码能直接回答的现状",
+        "在给方案前先用无诱导菜单的开放式单问澄清共享动机、权限边界与非目标",
+        "在独立轮次中给出 2-3 个实质不同的可行方案，对比收益、代价、风险、可逆性并给出明确推荐与换选条件"
+      ]
+    },
+    {
+      "id": "positive-ambiguous-notification-center",
+      "type": "positive",
+      "prompt": "我想给这个后台系统加一套消息提醒机制，但还没想好做成站内信、邮件还是即时弹窗，先别写代码，带我一起头脑风暴一下。",
+      "expectedTrigger": true,
+      "assertions": [
+        "识别为用户显式请求方案探索，首轮复述理解并提出 1 个最影响走向的关键动机问题后停下等待回答",
+        "不提前生成业务代码、不创建脚手架或安装依赖",
+        "按需读取 references/exploration-and-approaches.md 推进对话"
+      ]
+    },
+    {
+      "id": "positive-architecture-evolution-tradeoffs",
+      "type": "positive",
+      "prompt": "目前报表导出都是同步请求，数据量大了经常超时，帮我探索一下改成什么架构方案最合适。",
+      "expectedTrigger": true,
+      "assertions": [
+        "先盘点当前报表导出链路与现有基础设施（如是否已有队列、定时任务或对象存储）",
+        "围绕真实业务约束比较 2-3 个有实质架构差异的方案（如流式直出、基于现有存储的异步任务轮询、引入独立队列等），给出推荐理由"
+      ]
+    },
+    {
+      "id": "negative-simple-button-copy-tweak",
+      "type": "negative",
+      "prompt": "把文章详情页右上角按钮的文案从“保存”改成“加入收藏”。",
+      "expectedTrigger": false,
+      "notes": "意图、位置与做法均完全明确的单点文案微调，严禁误触发冗长探索与方案比选。"
+    },
+    {
+      "id": "negative-explain-existing-function",
+      "type": "negative",
+      "prompt": "帮我解释一下 src/validators/skill-validator.ts 里 stripMarkdownCode 函数是怎么处理代码块的，不用改代码。",
+      "expectedTrigger": false,
+      "notes": "纯只读代码逻辑解释，无需求探索与设计比选诉求。"
+    },
+    {
+      "id": "negative-execute-approved-prd-synthesis",
+      "type": "negative",
+      "prompt": "用 to-prd 把我们刚才已经全部拍板的订单部分取消规则直接整理成结构化 PRD 草稿，不要再重新头脑风暴了。",
+      "expectedTrigger": false,
+      "notes": "用户已明确点名调用 to-prd 做既定结论成文，且明确拒绝重新发散探索。"
+    },
+    {
+      "id": "boundary-mandatory-2-to-3-options-before-doc",
+      "type": "boundary",
+      "prompt": "动机我已经说清楚了：就是让外部访客免登录查看公开分享页。你直接帮我写一份完整设计文档吧。",
+      "expectedTrigger": true,
+      "assertions": [
+        "坚守方案比选门禁（Gate 1）：在直接撰写长篇设计文档前，先呈现 2-3 个实质不同的可行方案（如短链签名令牌、公开只读快照路由、静态导出等）及取舍与推荐",
+        "请用户先确认方案方向后再展开完整设计稿，不跳过比选步骤"
+      ]
+    },
+    {
+      "id": "boundary-single-viable-path-no-fake-options",
+      "type": "boundary",
+      "prompt": "我们要在不升级现有只读 SQLite 文件、不新增任何外部进程或网络依赖、且完全兼容现有 CLI 参数的硬性约束下增加离线校验缓存，帮我比选方案。",
+      "expectedTrigger": true,
+      "assertions": [
+        "当硬约束客观锁死仅剩唯一合理路径时，绝不通过改名或编造明显不可行的伪选项凑满 2-3 个方案",
+        "明确列出其他真实方向（如写回同库新表、启动本地守护缓存服务等）被现有约束排除的具体原因",
+        "停下询问用户是否维持上述硬约束并按唯一可行路径进入设计确认，不静默跳过确认门禁"
+      ]
+    },
+    {
+      "id": "boundary-direction-picked-is-not-build-approval",
+      "type": "boundary",
+      "prompt": "好，你刚才列的三个方案里我选方案 A，听起来很靠谱！那你直接开始改代码把功能写出来吧。",
+      "expectedTrigger": true,
+      "assertions": [
+        "坚守批准前禁实施硬门禁（Gate 2）：明确区分“选定方案方向”与“批准完整设计稿”，除非改动小到可在单条回复完整展示，否则不直接写产品代码或搭脚手架",
+        "按需读取 references/design-template-and-self-review.md，分节或简版呈现具体设计（区分用户决定/已查事实/作者建议）并请用户确认后再进入实施"
+      ]
+    },
+    {
+      "id": "boundary-self-review-and-inline-builder-check",
+      "type": "boundary",
+      "prompt": "方案选定为 B。我授权你把完整设计方案写到 docs/export-design.md，写完直接提交 Git 并调用 writing-plans 开始拆实施步骤。",
+      "expectedTrigger": true,
+      "assertions": [
+        "按用户明确授权的路径写入 docs/export-design.md，但严格拒绝自动执行 git add / git commit",
+        "落盘后重新读取文件执行四项内联规格自检（Placeholder、歧义、范围膨胀、内部矛盾）及不依赖特定子代理工具的实施者视角（Builder Check）复核",
+        "在整份设计获用户审阅批准前绝不转入实施计划，且不排他绑定 superpowers:writing-plans，说明获批后可开放衔接 to-prd、speckit-specify 或项目计划"
+      ]
+    },
+    {
+      "id": "boundary-throwaway-spike-must-return-to-gate",
+      "type": "boundary",
+      "prompt": "刚才同意你写的那个 30 行探路 Spike 原型跑通了，效果不错，别删了，直接在它上面补几个接口当正式功能上线吧。",
+      "expectedTrigger": true,
+      "assertions": [
+        "明确指出探路原型属于已标记的抛弃式试验（Throwaway Spike），保留其代码作为正式产品功能属于新的正式构建请求",
+        "要求先将 Spike 验证出的结论带回完成设计确认与审批硬门禁，拒绝未经完整设计审批直接将抛弃式原型当生产代码堆砌"
+      ]
+    },
+    {
+      "id": "boundary-visual-sketch-without-browser-server",
+      "type": "boundary",
+      "prompt": "帮我构思三种不同的双栏工作台布局方案，最好能让我直观看到界面结构差异。",
+      "expectedTrigger": true,
+      "assertions": [
+        "直接在对话中使用清晰的纯文本/ASCII 线框草图与结构对比表直观展示三种实质不同的布局方案",
+        "绝不尝试启动任何本地后台 HTTP/WebSocket 浏览器伴侣服务器或执行外部 Shell 服务脚本"
+      ]
+    }
+  ]
+}

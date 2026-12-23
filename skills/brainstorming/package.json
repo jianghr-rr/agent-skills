@@ -1,0 +1,7 @@
+{
+  "name": "@local-skill/brainstorming",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "description": "Explores user intent, clarifies goals and constraints, compares 2-3 distinct approaches with trade-offs and a clear recommendation, and reviews designs section-by-section before implementation. Use when requirements are open-ended, ambiguous, or have multiple viable approaches for a new feature or architectural change; not for clear small tweaks, executing an already-approved plan, or simple code explanations."
+}

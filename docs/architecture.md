@@ -152,3 +152,5 @@ agent-skills/
 | ADR-0004 | `evals/` 评估资产分离与三层质量保障 | 已采纳（2026-12-19） | [0004-evals-separation-and-three-tier-qa.md](adr/0004-evals-separation-and-three-tier-qa.md) |
 | ADR-0005 | 轻量级多宿主适配器与 Google Antigravity 集成策略 | 已采纳（2026-12-21） | [0005-multi-host-adapter-and-antigravity-support.md](adr/0005-multi-host-adapter-and-antigravity-support.md) |
 | ADR-0006 | Spec Kit 三端共存与多 Feature 并行隔离规范 | 已采纳（2026-12-21） | [0006-speckit-three-host-coexistence-and-parallel-features.md](adr/0006-speckit-three-host-coexistence-and-parallel-features.md) |
+| ADR-0007 | 单一综合 `logging` Skill、`guidance` 分级与五层渐进式架构 | 已采纳（2026-12-21） | [0007-logging-single-skill-and-progressive-architecture.md](adr/0007-logging-single-skill-and-progressive-architecture.md) |
+| ADR-0008 | 日志核心规范与适配器解耦及 Grafana + Loki + Alloy 非强制参考架构 | 已采纳（2026-12-21） | [0008-logging-layered-contracts-and-gla-reference-stack.md](adr/0008-logging-layered-contracts-and-gla-reference-stack.md) |

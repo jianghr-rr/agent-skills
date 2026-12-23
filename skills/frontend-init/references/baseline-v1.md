@@ -30,7 +30,7 @@
 ### 适用性与豁免规则
 
 - **静态 SPA**：豁免 W05 服务端子项（进程存活探针、服务请求日志、Prometheus 指标）与 W08 服务进程子项；**不得豁免**浏览器异常/性能采集、深链回退、产物预算、静态质量与安全检查。
-- **框架工具等价性**：Vue 使用 `vue-tsc` 等自身工具检查 `.vue` 类型即满足 W06 类型检查，不得因缺少 React 工具判为缺失。
+- **框架与现代工具链等价性**：Vue 使用 `vue-tsc` 等自身工具检查 `.vue` 类型即满足 W06 类型检查，不得因缺少 React 工具判为缺失；现代 Rust 工具链（Biome、Oxlint + Oxfmt、Ultracite）与传统工具链（ESLint Flat/Legacy + Prettier）在静态检查与格式化维度地位平等，死代码检查（如 Knip）与 Git Hooks（如 Lefthook / Husky / `.githooks`）作为增强证据如实记录。
 - **无权限 / 未执行**：仅具备配置文件而无运行或远端权限证据时，必须标记为 **未核实**，不得标记为 **满足** 或 **不适用**。
 
 ## 3. 候选能力默认取舍清单
@@ -53,14 +53,14 @@
 - 验证：切换主题并刷新保留；直访与刷新深链；访问未知地址返回首页。
 - 边界：无需后端、固定 URL 或第三方账号；样例结果不能作为真实服务联调证据。
 
-### 4.2 可选服务场景（TanStack Start）
+### 4.2 可选服务场景（TanStack Start / Next.js App Router）
 
-仅在用户显式选择 React 服务端模板时适用，不强加给其他框架：
+仅在用户显式选择服务端模板（`react-start` 或 `react-nextjs`）或审计已有服务端应用（如 Next.js / TanStack Start / Nuxt）时适用，不强加给静态单页：
 
-| 请求 | 期望行为 |
+| 请求（TanStack Start / Next.js 路由等价） | 期望行为 |
 | --- | --- |
 | `GET /api/v1/ping?echo=hello` | `200`；信封含 `code/message/data/timestamp`，`data.pong=true` 且回显 `hello`；带 `x-trace-id` |
 | `GET /api/v1/ping?echo=<超过64字符>` | `400`；`VALIDATION_ERROR`；带 `x-trace-id` |
-| `GET /health` | `200`；直接 JSON 存活信息（不套业务信封） |
-| `GET /info` | `200`；名称与版本（直接 JSON） |
-| `GET /metrics` | Prometheus 文本格式（部署时限制访问范围） |
+| `GET /health` 或 `GET /api/health` | `200`；直接 JSON 存活信息（不套业务信封，且不强耦合外部数据库） |
+| `GET /info` 或 `GET /api/info` | `200`；名称与版本（直接 JSON） |
+| `GET /metrics`（按需） | Prometheus 文本格式（部署时限制访问范围） |

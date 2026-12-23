@@ -10,6 +10,18 @@ const LOCKFILES = [
   { file: "bun.lock", manager: "bun" },
 ];
 
+const NEXT_CONFIG_FILES = [
+  "next.config.ts",
+  "next.config.mjs",
+  "next.config.js",
+  "next.config.cjs",
+];
+
+const ENV_CONTRACT_FILES = [".env.example", ".env.schema"];
+const PUBLIC_ENV_PREFIX_RE = /^(NEXT_PUBLIC_|VITE_|NUXT_PUBLIC_|PUBLIC_)/;
+const SENSITIVE_ENV_KEY_RE =
+  /(SECRET|PRIVATE|PASSWORD|PASSWD|TOKEN|API_KEY|AUTH_KEY|DATABASE_URL|DIRECT_URL|SIGNING_KEY)/i;
+
 const NON_EXEMPTIBLE_RULES = new Set(["G05", "G08"]);
 
 function writeLine(stream, line) {
@@ -46,6 +58,193 @@ function safeExistsInRepo(repoRoot, absPath) {
   }
 }
 
+function safeReadTextInRepo(repoRoot, absPath) {
+  if (!safeExistsInRepo(repoRoot, absPath)) return null;
+  try {
+    if (!fs.statSync(absPath).isFile()) return null;
+    return fs.readFileSync(absPath, "utf8");
+  } catch {
+    return null;
+  }
+}
+
+function anyFileExistsInRepo(repoRoot, baseDir, fileNames) {
+  return fileNames.some((name) => safeExistsInRepo(repoRoot, path.join(baseDir, name)));
+}
+
+function normalizePackageManager(raw) {
+  if (typeof raw !== "string") return "";
+  return raw.trim().split("+")[0] ?? "";
+}
+
+function hasDirectDependency(pkg, depNames) {
+  const all = {
+    ...(pkg?.dependencies ?? {}),
+    ...(pkg?.devDependencies ?? {}),
+    ...(pkg?.optionalDependencies ?? {}),
+  };
+  return depNames.some((name) => name in all);
+}
+
+/**
+ * Strips // and /* *\/ comments from JS/TS source without altering string literals.
+ */
+function stripJsComments(source) {
+  let out = "";
+  let i = 0;
+  const len = source.length;
+  let quote = null;
+
+  while (i < len) {
+    const ch = source[i];
+    const next = source[i + 1];
+
+    if (quote) {
+      out += ch;
+      if (ch === "\\" && i + 1 < len) {
+        out += next;
+        i += 2;
+        continue;
+      }
+      if (ch === quote) {
+        quote = null;
+      }
+      i += 1;
+      continue;
+    }
+
+    if (ch === '"' || ch === "'" || ch === "`") {
+      quote = ch;
+      out += ch;
+      i += 1;
+      continue;
+    }
+
+    if (ch === "/" && next === "/") {
+      i += 2;
+      while (i < len && source[i] !== "\n") {
+        i += 1;
+      }
+      continue;
+    }
+
+    if (ch === "/" && next === "*") {
+      i += 2;
+      while (i < len && !(source[i] === "*" && source[i + 1] === "/")) {
+        i += 1;
+      }
+      i += 2;
+      out += " ";
+      continue;
+    }
+
+    out += ch;
+    i += 1;
+  }
+  return out;
+}
+
+function detectToolchainsAtDir(repoRoot, dir, pkg) {
+  const hasBiome = anyFileExistsInRepo(repoRoot, dir, ["biome.json", "biome.jsonc"]);
+  const hasPrettier =
+    anyFileExistsInRepo(repoRoot, dir, [
+      ".prettierrc",
+      ".prettierrc.json",
+      ".prettierrc.js",
+      ".prettierrc.cjs",
+      ".prettierrc.mjs",
+      ".prettierrc.yaml",
+      ".prettierrc.yml",
+      "prettier.config.js",
+      "prettier.config.cjs",
+      "prettier.config.mjs",
+      "prettier.config.ts",
+    ]) || Boolean(pkg?.prettier);
+  const hasEslint =
+    anyFileExistsInRepo(repoRoot, dir, [
+      "eslint.config.js",
+      "eslint.config.mjs",
+      "eslint.config.cjs",
+      "eslint.config.ts",
+      "eslint.config.mts",
+      ".eslintrc",
+      ".eslintrc.js",
+      ".eslintrc.cjs",
+      ".eslintrc.json",
+      ".eslintrc.yaml",
+      ".eslintrc.yml",
+    ]) || Boolean(pkg?.eslintConfig);
+  const hasUltracite = hasDirectDependency(pkg, ["ultracite"]);
+  const hasOxlint =
+    hasUltracite ||
+    anyFileExistsInRepo(repoRoot, dir, [
+      "oxlint.config.ts",
+      "oxlint.config.js",
+      "oxlint.config.mjs",
+      ".oxlintrc.json",
+    ]) ||
+    hasDirectDependency(pkg, ["oxlint"]);
+  const hasOxfmt =
+    hasUltracite ||
+    anyFileExistsInRepo(repoRoot, dir, [
+      "oxfmt.config.ts",
+      "oxfmt.config.js",
+      "oxfmt.config.mjs",
+      ".oxfmtrc.json",
+    ]) ||
+    hasDirectDependency(pkg, ["oxfmt"]);
+  const hasKnip =
+    anyFileExistsInRepo(repoRoot, dir, [
+      "knip.json",
+      "knip.jsonc",
+      "knip.config.ts",
+      "knip.config.js",
+      "knip.config.mjs",
+    ]) || hasDirectDependency(pkg, ["knip"]);
+  const hasWorkspaceHygiene = hasDirectDependency(pkg, ["sherif", "syncpack"]);
+  const hasLefthook = anyFileExistsInRepo(repoRoot, dir, ["lefthook.yml", ".lefthook.yml"]);
+  const hasHusky = safeExistsInRepo(repoRoot, path.join(dir, ".husky"));
+  const hasGitHooksDir = safeExistsInRepo(repoRoot, path.join(dir, ".githooks"));
+  const hasSimpleGitHooks = Boolean(pkg?.["simple-git-hooks"]);
+
+  const formatters = [];
+  if (hasBiome) formatters.push("biome");
+  if (hasPrettier) formatters.push("prettier");
+  if (hasOxfmt) formatters.push("oxfmt");
+  if (hasUltracite) formatters.push("ultracite");
+
+  const linters = [];
+  if (hasBiome) linters.push("biome");
+  if (hasEslint) linters.push("eslint");
+  if (hasOxlint) linters.push("oxlint");
+  if (hasUltracite) linters.push("ultracite");
+
+  const deadCode = [];
+  if (hasKnip) deadCode.push("knip");
+  if (hasWorkspaceHygiene) deadCode.push("workspace-consistency");
+
+  const gitHooks = [];
+  if (hasLefthook) gitHooks.push("lefthook");
+  if (hasHusky) gitHooks.push("husky");
+  if (hasGitHooksDir) gitHooks.push(".githooks");
+  if (hasSimpleGitHooks) gitHooks.push("simple-git-hooks");
+
+  return {
+    hasBiome,
+    hasPrettier,
+    hasEslint,
+    hasOxlint,
+    hasOxfmt,
+    hasUltracite,
+    hasKnip,
+    hasGitHooks: gitHooks.length > 0,
+    formatters,
+    linters,
+    deadCode,
+    gitHooks,
+  };
+}
+
 function detectLockfiles(rootDir) {
   const found = [];
   for (const entry of LOCKFILES) {
@@ -61,15 +260,7 @@ function detectRootInheritance(repoRoot) {
   const rootPkg = safeReadJson(path.join(repoRoot, "package.json"));
   const hasWorkspaceYaml = fs.existsSync(path.join(repoRoot, "pnpm-workspace.yaml"));
   const hasWorkspacesField = Boolean(rootPkg?.workspaces);
-  const hasBiome = fs.existsSync(path.join(repoRoot, "biome.json"));
-  const hasPrettier =
-    fs.existsSync(path.join(repoRoot, ".prettierrc")) ||
-    fs.existsSync(path.join(repoRoot, ".prettierrc.json")) ||
-    fs.existsSync(path.join(repoRoot, "prettier.config.js"));
-  const hasEslint =
-    fs.existsSync(path.join(repoRoot, "eslint.config.js")) ||
-    fs.existsSync(path.join(repoRoot, "eslint.config.mjs")) ||
-    fs.existsSync(path.join(repoRoot, ".eslintrc.json"));
+  const tools = detectToolchainsAtDir(repoRoot, repoRoot, rootPkg);
   const hasCiWorkflow = fs.existsSync(path.join(repoRoot, ".github", "workflows"));
   const hasTsconfig =
     fs.existsSync(path.join(repoRoot, "tsconfig.json")) ||
@@ -81,9 +272,23 @@ function detectRootInheritance(repoRoot) {
     lockfiles: lockfiles.map((item) => item.file),
     packageManagers: managers,
     lockfileConflict: managers.length > 1,
-    hasBiome,
-    hasPrettier,
-    hasEslint,
+    rootPackageManager:
+      typeof rootPkg?.packageManager === "string" ? rootPkg.packageManager.trim() : null,
+    rootTestScript: typeof rootPkg?.scripts?.test === "string" ? rootPkg.scripts.test : null,
+    hasBiome: tools.hasBiome,
+    hasPrettier: tools.hasPrettier,
+    hasEslint: tools.hasEslint,
+    hasOxlint: tools.hasOxlint,
+    hasOxfmt: tools.hasOxfmt,
+    hasUltracite: tools.hasUltracite,
+    hasKnip: tools.hasKnip,
+    hasGitHooks: tools.hasGitHooks,
+    toolchains: {
+      formatters: tools.formatters,
+      linters: tools.linters,
+      deadCode: tools.deadCode,
+      gitHooks: tools.gitHooks,
+    },
     hasTsconfig,
     hasCiWorkflow,
     hasNodeEngine: Boolean(rootPkg?.engines?.node),
@@ -110,12 +315,22 @@ function collectCandidateApps(repoRoot, inheritance) {
           ...(pkg?.dependencies ?? {}),
           ...(pkg?.devDependencies ?? {}),
         };
-        const isFrontendCandidate =
-          "react" in allDirectDeps ||
-          "vue" in allDirectDeps ||
-          "vite" in allDirectDeps ||
+        const devScript = typeof pkg?.scripts?.dev === "string" ? pkg.scripts.dev : "";
+        const hasAppFramework =
+          "next" in allDirectDeps ||
+          "nuxt" in allDirectDeps ||
           "@tanstack/react-start" in allDirectDeps ||
+          anyFileExistsInRepo(repoRoot, appDir, NEXT_CONFIG_FILES) ||
           fs.existsSync(path.join(appDir, "index.html"));
+        const hasAppDevServer = /\b(vite|next|nuxt)\b/.test(devScript);
+        const isFrontendCandidate =
+          container === "packages"
+            ? hasAppFramework ||
+              (("react" in allDirectDeps || "vue" in allDirectDeps) && hasAppDevServer)
+            : hasAppFramework ||
+              "react" in allDirectDeps ||
+              "vue" in allDirectDeps ||
+              "vite" in allDirectDeps;
         if (isFrontendCandidate) {
           candidates.push(path.join(container, entry.name).replaceAll(path.sep, "/"));
         }
@@ -142,21 +357,42 @@ function hasFileWithExt(dir, ext, maxDepth = 3, depth = 0) {
   return false;
 }
 
-function detectFramework(appDir) {
+function detectNextRouterStyle(repoRoot, appDir) {
+  const hasAppDir =
+    safeExistsInRepo(repoRoot, path.join(appDir, "app")) ||
+    safeExistsInRepo(repoRoot, path.join(appDir, "src", "app"));
+  const hasPagesDir =
+    safeExistsInRepo(repoRoot, path.join(appDir, "pages")) ||
+    safeExistsInRepo(repoRoot, path.join(appDir, "src", "pages"));
+  if (hasAppDir && hasPagesDir) return "hybrid";
+  if (hasAppDir) return "app-router";
+  if (hasPagesDir) return "pages-router";
+  return "unknown";
+}
+
+function detectFramework(repoRoot, appDir) {
   const pkg = safeReadJson(path.join(appDir, "package.json"));
   const directDeps = { ...(pkg?.dependencies ?? {}), ...(pkg?.devDependencies ?? {}) };
   const hasReactDep = "react" in directDeps || "react-dom" in directDeps;
   const hasVueDep = "vue" in directDeps;
+  const hasNextDep = "next" in directDeps;
+  const hasNextConfig = anyFileExistsInRepo(repoRoot, appDir, NEXT_CONFIG_FILES);
+  const hasNuxtDep = "nuxt" in directDeps;
   const hasTanStackStart = "@tanstack/react-start" in directDeps;
   const hasVueTsc = "vue-tsc" in directDeps;
   const hasVite = "vite" in directDeps;
   const hasCtaJson = fs.existsSync(path.join(appDir, ".cta.json"));
   const hasVueFiles = hasFileWithExt(path.join(appDir, "src"), ".vue");
-  const hasTsxFiles = hasFileWithExt(path.join(appDir, "src"), ".tsx");
+  const hasTsxFiles =
+    hasFileWithExt(path.join(appDir, "src"), ".tsx") ||
+    hasFileWithExt(path.join(appDir, "app"), ".tsx");
 
   const evidence = [];
   if (hasReactDep) evidence.push("direct-dep:react");
   if (hasVueDep) evidence.push("direct-dep:vue");
+  if (hasNextDep) evidence.push("direct-dep:next");
+  if (hasNextConfig) evidence.push("config:next.config");
+  if (hasNuxtDep) evidence.push("direct-dep:nuxt");
   if (hasTanStackStart) evidence.push("direct-dep:@tanstack/react-start");
   if (hasVueTsc) evidence.push("direct-dep:vue-tsc");
   if (hasVite) evidence.push("direct-dep:vite");
@@ -164,25 +400,42 @@ function detectFramework(appDir) {
   if (hasVueFiles) evidence.push("entry:.vue");
   if (hasTsxFiles) evidence.push("entry:.tsx");
 
+  const isReact = hasReactDep || hasNextDep || hasTanStackStart;
+  const isVue = hasVueDep || hasNuxtDep;
+
   let framework = "unknown";
-  if (hasReactDep && hasVueDep) {
+  if (isReact && isVue) {
     framework = "mixed";
-  } else if (hasReactDep) {
+  } else if (isReact) {
     framework = "react";
-  } else if (hasVueDep) {
+  } else if (isVue) {
     framework = "vue";
   }
 
+  let runtime = "unknown";
   let preset = "unknown";
-  if (hasTanStackStart) {
+  let routerStyle = null;
+
+  if (hasNextDep || hasNextConfig) {
+    runtime = "nextjs";
+    preset = "web";
+    routerStyle = detectNextRouterStyle(repoRoot, appDir);
+  } else if (hasTanStackStart) {
+    runtime = "tanstack-start";
+    preset = "web";
+  } else if (hasNuxtDep) {
+    runtime = "nuxt";
     preset = "web";
   } else if (framework === "react" || framework === "vue") {
+    runtime = hasVite ? "vite-spa" : "custom-spa";
     preset = "spa";
   }
 
   return {
     framework,
     preset,
+    runtime,
+    routerStyle,
     hasVueTsc,
     hasCtaJson,
     hasVite,
@@ -190,12 +443,102 @@ function detectFramework(appDir) {
   };
 }
 
+function isPlaceholderTestCommand(cmd) {
+  return typeof cmd === "string" && /no test specified/i.test(cmd) && /exit\s+1\b/i.test(cmd);
+}
+
+function toRelFile(relApp, fileName) {
+  return relApp === "." ? fileName : `${relApp}/${fileName}`;
+}
+
+function scanNextConfigBypass(repoRoot, appDir, relApp, diagnostics) {
+  for (const configName of NEXT_CONFIG_FILES) {
+    const absPath = path.join(appDir, configName);
+    const raw = safeReadTextInRepo(repoRoot, absPath);
+    if (!raw) continue;
+    const stripped = stripJsComments(raw);
+    if (/\bignoreBuildErrors\s*:\s*true\b/.test(stripped)) {
+      diagnostics.push({
+        code: "NEXT_IGNORE_BUILD_ERRORS",
+        severity: "error",
+        area: "W06",
+        gate: "G03",
+        file: toRelFile(relApp, configName),
+        symbol: "typescript.ignoreBuildErrors",
+        message: "反例命中：Next.js 构建配置启用了 ignoreBuildErrors: true，绕过生产类型门禁",
+      });
+    }
+    if (/\bignoreDuringBuilds\s*:\s*true\b/.test(stripped)) {
+      diagnostics.push({
+        code: "NEXT_IGNORE_ESLINT_DURING_BUILDS",
+        severity: "error",
+        area: "W06",
+        gate: "G03",
+        file: toRelFile(relApp, configName),
+        symbol: "eslint.ignoreDuringBuilds",
+        message: "反例命中：Next.js 构建配置启用了 ignoreDuringBuilds: true，绕过生产静态检查门禁",
+      });
+    }
+  }
+}
+
+function scanEnvHygiene(repoRoot, appDir, relApp, isWeb, diagnostics) {
+  const foundEnvFiles = [];
+  for (const envName of ENV_CONTRACT_FILES) {
+    const appEnvPath = path.join(appDir, envName);
+    if (safeExistsInRepo(repoRoot, appEnvPath)) {
+      foundEnvFiles.push({ absPath: appEnvPath, relPath: toRelFile(relApp, envName) });
+    }
+  }
+  const hasRootEnvContract =
+    relApp !== "." && anyFileExistsInRepo(repoRoot, repoRoot, ENV_CONTRACT_FILES);
+
+  if (isWeb && foundEnvFiles.length === 0 && !hasRootEnvContract) {
+    diagnostics.push({
+      code: "ENV_EXAMPLE_MISSING",
+      severity: "warning",
+      area: "W07",
+      gate: "G05",
+      file: toRelFile(relApp, ".env.example"),
+      symbol: ".env.example",
+      message: "服务端 Web 应用缺少 .env.example 或 .env.schema 环境变量键名契约清单",
+    });
+  }
+
+  for (const envFile of foundEnvFiles) {
+    const content = safeReadTextInRepo(repoRoot, envFile.absPath);
+    if (!content) continue;
+    for (const rawLine of content.split(/\r?\n/)) {
+      const line = rawLine.trim();
+      if (!line || line.startsWith("#")) continue;
+      const withoutExport = line.replace(/^export\s+/, "");
+      const match = /^([A-Za-z_][A-Za-z0-9_]*)\s*=/.exec(withoutExport);
+      const key = match?.[1];
+      if (!key) continue;
+      if (PUBLIC_ENV_PREFIX_RE.test(key) && SENSITIVE_ENV_KEY_RE.test(key)) {
+        diagnostics.push({
+          code: "ENV_PUBLIC_SECRET_KEY",
+          severity: "error",
+          area: "W07",
+          gate: "G05",
+          file: envFile.relPath,
+          symbol: key,
+          message: `反例命中：客户端公开环境变量键 "${key}" 包含敏感凭据关键词，可能泄漏至浏览器产物（G05 不可豁免）`,
+        });
+      }
+    }
+  }
+}
+
 function evaluateApp(repoRoot, relApp, inheritance) {
   const appDir = relApp === "." ? repoRoot : path.resolve(repoRoot, relApp);
   const pkg = safeReadJson(path.join(appDir, "package.json")) ?? {};
   const scripts = pkg.scripts ?? {};
-  const fw = detectFramework(appDir);
+  const fw = detectFramework(repoRoot, appDir);
   const appLockfiles = detectLockfiles(appDir);
+  const appTools = detectToolchainsAtDir(repoRoot, appDir, pkg);
+  const diagnostics = [];
+
   const hasLocalPolicy = safeExistsInRepo(
     repoRoot,
     path.join(appDir, "engineering", "policy.json"),
@@ -209,41 +552,152 @@ function evaluateApp(repoRoot, relApp, inheritance) {
     repoRoot,
     path.join(appDir, "scripts", "release-rehearse.mjs"),
   );
-  const hasAppBiome = safeExistsInRepo(repoRoot, path.join(appDir, "biome.json"));
-  const hasAppPrettier =
-    safeExistsInRepo(repoRoot, path.join(appDir, ".prettierrc")) ||
-    safeExistsInRepo(repoRoot, path.join(appDir, ".prettierrc.json"));
-  const hasAppEslint =
-    safeExistsInRepo(repoRoot, path.join(appDir, "eslint.config.js")) ||
-    safeExistsInRepo(repoRoot, path.join(appDir, "eslint.config.mjs"));
   const hasAppTsconfig = safeExistsInRepo(repoRoot, path.join(appDir, "tsconfig.json"));
 
-  const passWithNoTests = Object.values(scripts).some(
-    (cmd) => typeof cmd === "string" && cmd.includes("passWithNoTests"),
-  );
+  // Diagnostic 1: Next.js build-gate bypasses
+  if (fw.runtime === "nextjs") {
+    scanNextConfigBypass(repoRoot, appDir, relApp, diagnostics);
+  }
 
-  const inheritedFormatting =
-    inheritance.hasBiome || inheritance.hasPrettier || hasAppBiome || hasAppPrettier;
-  const inheritedLint =
-    inheritance.hasBiome || inheritance.hasEslint || hasAppBiome || hasAppEslint;
+  // Diagnostic 2: Workspace subpackage packageManager drift
+  if (inheritance.isWorkspace && relApp !== "." && typeof pkg.packageManager === "string") {
+    const appPm = normalizePackageManager(pkg.packageManager);
+    const rootPm = normalizePackageManager(inheritance.rootPackageManager);
+    if (appPm && (!rootPm || appPm !== rootPm)) {
+      diagnostics.push({
+        code: "SUBPACKAGE_PACKAGE_MANAGER_DRIFT",
+        severity: "error",
+        area: "W01",
+        gate: "G01",
+        file: toRelFile(relApp, "package.json"),
+        symbol: "packageManager",
+        message: rootPm
+          ? `子应用声明 packageManager="${appPm}"，与根基线 "${rootPm}" 冲突，应删除子包字段以继承根统一基线`
+          : `工作区子应用独立固定 packageManager="${appPm}" 而根未声明统一基线，易造成工具链漂移`,
+      });
+    }
+  }
+
+  // Diagnostic 3: Floating "latest" / "*" dependencies
+  const depSections = [
+    ...Object.entries(pkg.dependencies ?? {}),
+    ...Object.entries(pkg.devDependencies ?? {}),
+    ...Object.entries(pkg.optionalDependencies ?? {}),
+  ];
+  for (const [depName, depVersion] of depSections) {
+    if (
+      typeof depVersion === "string" &&
+      (depVersion.trim() === "latest" || depVersion.trim() === "*")
+    ) {
+      diagnostics.push({
+        code: "FLOATING_LATEST_DEPENDENCY",
+        severity: "error",
+        area: "W01",
+        gate: "G01",
+        file: toRelFile(relApp, "package.json"),
+        symbol: depName,
+        message: `依赖 "${depName}" 使用浮动版本 "${depVersion.trim()}"，破坏干净环境可复现安装`,
+      });
+    }
+  }
+
+  // Diagnostic 4: passWithNoTests or placeholder failing test script
+  const passWithNoTestsEntry = Object.entries(scripts).find(
+    ([, cmd]) => typeof cmd === "string" && cmd.includes("passWithNoTests"),
+  );
+  const passWithNoTests = Boolean(passWithNoTestsEntry);
+  if (passWithNoTestsEntry) {
+    diagnostics.push({
+      code: "PLACEHOLDER_TEST_SCRIPT",
+      severity: "error",
+      area: "W07",
+      gate: "G04",
+      file: toRelFile(relApp, "package.json"),
+      symbol: `scripts.${passWithNoTestsEntry[0]}`,
+      message: "反例命中：测试脚本启用了 passWithNoTests，允许零用例成功退出（G04 阻断）",
+    });
+  } else if (isPlaceholderTestCommand(scripts.test)) {
+    diagnostics.push({
+      code: "PLACEHOLDER_TEST_SCRIPT",
+      severity: "error",
+      area: "W07",
+      gate: "G04",
+      file: toRelFile(relApp, "package.json"),
+      symbol: "scripts.test",
+      message: "反例命中：应用 scripts.test 为固定失败占位脚本，不得视为有效测试入口（G04 阻断）",
+    });
+  } else if (!scripts.test && isPlaceholderTestCommand(inheritance.rootTestScript)) {
+    diagnostics.push({
+      code: "PLACEHOLDER_TEST_SCRIPT",
+      severity: "error",
+      area: "W07",
+      gate: "G04",
+      file: "package.json",
+      symbol: "scripts.test",
+      message: "反例命中：应用未定义测试脚本且根 scripts.test 为固定失败占位脚本（G04 阻断）",
+    });
+  }
+
+  // Diagnostic 5: Env hygiene (missing .env.example on web apps & sensitive public keys)
+  scanEnvHygiene(repoRoot, appDir, relApp, fw.preset === "web", diagnostics);
+
+  const mergedToolchains = {
+    formatters: [...new Set([...inheritance.toolchains.formatters, ...appTools.formatters])].sort(),
+    linters: [...new Set([...inheritance.toolchains.linters, ...appTools.linters])].sort(),
+    deadCode: [...new Set([...inheritance.toolchains.deadCode, ...appTools.deadCode])].sort(),
+    gitHooks: [...new Set([...inheritance.toolchains.gitHooks, ...appTools.gitHooks])].sort(),
+  };
+
+  const inheritedFormatting = mergedToolchains.formatters.length > 0;
+  const inheritedLint = mergedToolchains.linters.length > 0;
   const hasTypecheck =
     fw.framework === "vue"
       ? fw.hasVueTsc || Boolean(scripts.typecheck)
       : inheritance.hasTsconfig || hasAppTsconfig;
 
   const isStaticSpa = fw.preset === "spa";
+  const hasW01Conflict =
+    inheritance.lockfileConflict ||
+    diagnostics.some((d) => d.severity === "error" && d.area === "W01");
+  const hasW06Conflict = diagnostics.some((d) => d.severity === "error" && d.area === "W06");
+  const hasG04Blocked = diagnostics.some((d) => d.severity === "error" && d.gate === "G04");
+  const hasG05Conflict = diagnostics.some((d) => d.severity === "error" && d.gate === "G05");
+
+  const w01Note = inheritance.lockfileConflict
+    ? `检测到冲突锁文件: ${inheritance.lockfiles.join(", ")}`
+    : hasW01Conflict
+      ? "检测到工作区包管理器漂移或浮动依赖（详见 diagnostics），破坏可复现基线"
+      : "发现锁文件声明，干净安装尚未实测（保持只读未执行）";
+
+  const w06Status = hasW06Conflict
+    ? "conflict"
+    : inheritedFormatting && inheritedLint && hasTypecheck
+      ? "unverified"
+      : "missing";
+  const w06Note = hasW06Conflict
+    ? "反例命中：构建配置存在忽略类型错误或忽略 Lint 错误开关（详见 diagnostics）"
+    : inheritedFormatting && inheritedLint && hasTypecheck
+      ? `已识别规范与类型工具（format: ${mergedToolchains.formatters.join("/")}, lint: ${mergedToolchains.linters.join("/")}, type: ${fw.framework === "vue" ? "vue-tsc/Vue 规则" : "TypeScript"}，含根继承），退出码未实测`
+      : "缺少格式/Lint 或框架类型检查配置（如 Vue 缺 vue-tsc）";
+
+  const w07Status = hasG05Conflict ? "conflict" : hasG04Blocked ? "missing" : "unverified";
+  const w07Note = hasG05Conflict
+    ? "反例命中：检测到客户端公开环境变量前缀包含敏感键名（G05 不可豁免，详见 diagnostics）"
+    : hasG04Blocked
+      ? passWithNoTests
+        ? "反例命中：测试脚本启用了 passWithNoTests，允许零用例成功退出（G04 阻断）"
+        : "反例命中：测试脚本为占位失败脚本或缺失有效测试入口（G04 阻断）"
+      : "测试实际执行数、依赖审计与敏感哨兵扫描需运行核实";
 
   const findings = [
     {
       id: "W01",
-      status: inheritance.lockfileConflict
+      status: hasW01Conflict
         ? "conflict"
         : inheritance.lockfiles.length > 0 || appLockfiles.length > 0
           ? "unverified"
           : "missing",
-      note: inheritance.lockfileConflict
-        ? `检测到冲突锁文件: ${inheritance.lockfiles.join(", ")}`
-        : "发现锁文件声明，干净安装尚未实测（保持只读未执行）",
+      note: w01Note,
     },
     {
       id: "W02",
@@ -262,25 +716,22 @@ function evaluateApp(repoRoot, relApp, inheritance) {
     },
     {
       id: "W05",
-      status: isStaticSpa ? "unverified" : "unverified",
+      status: "unverified",
       note: isStaticSpa
         ? "静态 SPA 豁免服务端子项（不适用），但浏览器异常/性能采集仍待核实"
-        : "服务端存活/指标与浏览器异常/性能采集均需运行证据核实",
+        : fw.preset === "web"
+          ? `服务端 Web（${fw.runtime}）需核实存活/指标与浏览器异常/性能采集，不得按 SPA 豁免服务子项`
+          : "应用框架与形态未知，需先确认应用类型再核实可观测性子项",
     },
     {
       id: "W06",
-      status: inheritedFormatting && inheritedLint && hasTypecheck ? "unverified" : "missing",
-      note:
-        inheritedFormatting && inheritedLint && hasTypecheck
-          ? `已识别规范与类型工具（${fw.framework === "vue" ? "vue-tsc/Vue 规则" : "TS/Biome 或 ESLint"}，含根继承），退出码未实测`
-          : "缺少格式/Lint 或框架类型检查配置（如 Vue 缺 vue-tsc）",
+      status: w06Status,
+      note: w06Note,
     },
     {
       id: "W07",
-      status: passWithNoTests ? "missing" : "unverified",
-      note: passWithNoTests
-        ? "反例命中：测试脚本启用了 passWithNoTests，允许零用例成功退出（G04 阻断）"
-        : "测试实际执行数、依赖审计与敏感哨兵扫描需运行核实",
+      status: w07Status,
+      note: w07Note,
     },
     {
       id: "W08",
@@ -292,11 +743,17 @@ function evaluateApp(repoRoot, relApp, inheritance) {
   ];
 
   const gates = {
-    G01: { status: inheritance.lockfileConflict ? "conflict" : "unverified" },
+    G01: { status: hasW01Conflict ? "conflict" : "unverified" },
     G02: { status: hasBoundaryScript ? "unverified" : "missing" },
-    G03: { status: inheritedFormatting && hasTypecheck ? "unverified" : "missing" },
-    G04: { status: passWithNoTests ? "missing" : "unverified" },
-    G05: { status: "unverified" },
+    G03: {
+      status: hasW06Conflict
+        ? "conflict"
+        : inheritedFormatting && inheritedLint && hasTypecheck
+          ? "unverified"
+          : "missing",
+    },
+    G04: { status: hasG04Blocked ? "missing" : "unverified" },
+    G05: { status: hasG05Conflict ? "conflict" : "unverified" },
     G06: { status: hasDistScript && hasLocalPolicy ? "unverified" : "missing" },
     G07: { status: "unverified" },
     G08: { status: "unverified" },
@@ -321,6 +778,8 @@ function evaluateApp(repoRoot, relApp, inheritance) {
     app: relApp,
     framework: fw.framework,
     preset: fw.preset,
+    runtime: fw.runtime,
+    routerStyle: fw.routerStyle,
     evidence: fw.evidence,
     hasCtaJson: fw.hasCtaJson,
     inherited: {
@@ -329,6 +788,8 @@ function evaluateApp(repoRoot, relApp, inheritance) {
       ciWorkflow: inheritance.hasCiWorkflow,
       lockfiles: inheritance.lockfiles,
     },
+    toolchains: mergedToolchains,
+    diagnostics,
     findings,
     gates,
     missingEnhancements,

@@ -1,0 +1,6 @@
+{
+  "name": "@local-skill/logging",
+  "version": "0.2.0",
+  "private": true,
+  "description": "Cross-project logging engineering skill for structured logging, redaction, request correlation, collector/storage selection, querying, troubleshooting, and platform operations. Use when inspecting, auditing, designing, initializing, enhancing, deploying, verifying, or diagnosing application and centralized logging; not for user authentication/login flows, host metrics stacks, general frontend scaffolding, or unrelated web reverse proxies."
+}

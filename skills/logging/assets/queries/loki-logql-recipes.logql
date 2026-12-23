@@ -1,0 +1,26 @@
+# Grafana Loki 标准 LogQL 查询片段集（替换 app-web / production / demo-trace-001）
+# 原则：先限定低基数流标签与短时间窗，用 |= 预过滤缩小扫描量，再 | json | __error__="" 精确匹配字段。
+
+# 1. 确认目标流是否有数据
+{service_name="app-web", environment="production"}
+
+# 2. 按 traceId 精确定位单次请求及其关联诊断事件
+{service_name="app-web", environment="production"} |= "demo-trace-001" | json | __error__="" | traceId="demo-trace-001"
+
+# 3. 按不可变发布版本筛选日志（发布前后对比）
+{service_name="app-web", environment="production"} |= "v1.2.3" | json | __error__="" | release="v1.2.3"
+
+# 4. 按分钟统计业务请求量（仅规范访问事件，排除探活与静态资源）
+sum(count_over_time({service_name="app-web", environment="production"} | json | event="http_request" | path != "/health" | path !~ "/assets/.*" | __error__="" [1m]))
+
+# 5. 按分钟统计 HTTP 5xx 响应数（仅访问事件，不重复计入内部 api_error 诊断行）
+sum(count_over_time({service_name="app-web", environment="production"} | json | event="http_request" | status=~"5[0-9]{2}" | __error__="" [1m]))
+
+# 6. 按原因统计未处理异常与连接中断（http_request_failed）
+sum by (reason) (count_over_time({service_name="app-web", environment="production"} | json | event="http_request_failed" | __error__="" [1m]))
+
+# 7. 计算 5 分钟窗口 P95 请求延迟（双过滤 __error__="" 防止 unwrap 类型错误）
+quantile_over_time(0.95, {service_name="app-web", environment="production"} | json | event="http_request" | path != "/health" | path !~ "/assets/.*" | __error__="" | unwrap durationMs | __error__="" [5m]) by ()
+
+# 8. 查询耗时 >= 1000ms 的业务慢请求
+{service_name="app-web", environment="production"} | json | event="http_request" | durationMs >= 1000 | path != "/health" | path !~ "/assets/.*" | __error__=""

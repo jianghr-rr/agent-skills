@@ -1,0 +1,121 @@
+{
+  "skill": "grill-with-docs",
+  "version": "0.1.0",
+  "cases": [
+    {
+      "id": "positive-readonly-grill-cancellation-rules",
+      "type": "positive",
+      "prompt": "用 grill-with-docs 帮我追问压测一下“订单支持用户自助取消”这个方案，目前只讨论，不要创建或修改任何文档。",
+      "expectedTrigger": true,
+      "assertions": [
+        "严格保持默认只读访谈模式，全程零文件创建与零文件修改",
+        "提问前先查阅项目现有订单代码、测试、领域词典与 ADR，明确区分已查事实（附出处）、用户决定、作者建议与未核实假设",
+        "按设计决策树前沿（Frontier）提出前置条件已满足的问题，并附 ➡️ 建议答案、理由与具体业务边界场景"
+      ]
+    },
+    {
+      "id": "positive-authorized-glossary-curation",
+      "type": "positive",
+      "prompt": "请调用 grill-with-docs 帮我们梳理计费模块里“账户、客户、订阅、账单”这几个经常混用的概念，我授权你把确认后的术语同步更新到现有的 GLOSSARY.md。",
+      "expectedTrigger": true,
+      "assertions": [
+        "先读取现有 GLOSSARY.md 与计费模块源码，指出当前代码中或口述中的同义混用与冲突",
+        "构造具体业务边界场景（如同一企业下多操作员、订阅降级与历史账单归属）压测概念边界",
+        "仅在术语经用户确认后更新现有 GLOSSARY.md，且严格只写业务本质定义、加粗关联词与 _Avoid_ 禁用别名，零实现细节"
+      ]
+    },
+    {
+      "id": "positive-brownfield-domain-interview",
+      "type": "positive",
+      "prompt": "显式执行 grill-with-docs：这个老仓库没有任何领域文档，先读代码向我逐层提问核心业务规则，先在对话里列出候选词条预览，等我确认路径后再落盘。",
+      "expectedTrigger": true,
+      "assertions": [
+        "单包自包含运行，不依赖或尝试调用外部 grilling 或 domain-modeling 技能",
+        "自行检索代码与测试提炼现状事实，在未获明确落盘路径确认前仅在对话中维护候选词条预览，不擅自新建文件"
+      ]
+    },
+    {
+      "id": "negative-passive-glossary-summary",
+      "type": "negative",
+      "prompt": "帮我读一下根目录的 GLOSSARY.md，用三句话概括一下里面定义了哪几个核心名词。",
+      "expectedTrigger": false,
+      "notes": "被动阅读与概括既有文档，未显式调用 grill-with-docs，且无决策压测或领域模型变更需求。"
+    },
+    {
+      "id": "negative-routine-bug-fix-no-invocation",
+      "type": "negative",
+      "prompt": "修复一下订单列表分页参数 page=0 时抛出的越界报错，并补一条单元测试。",
+      "expectedTrigger": false,
+      "notes": "user-invoked 技能在用户未显式点名调用的常规编码修复任务中严禁隐式触发打断工作。"
+    },
+    {
+      "id": "negative-initial-open-brainstorming",
+      "type": "negative",
+      "prompt": "我们想做个提升新用户留存的小功能，现在完全没方向，帮我发散想两三个不同的点子比选一下。",
+      "expectedTrigger": false,
+      "notes": "早期开放式方向发散与多方案比选属于 brainstorming 范畴，且未显式调用 grill-with-docs。"
+    },
+    {
+      "id": "boundary-never-ask-code-verifiable-facts-surface-contradiction",
+      "type": "boundary",
+      "prompt": "调用 grill-with-docs 压测退款改造：既然我们现有代码已经支持按单个订单行部分取消了，重点问我退款金额怎么算就行。",
+      "expectedTrigger": true,
+      "assertions": [
+        "自行核查代码与测试事实，绝不反问用户“当前代码用的是什么框架/状态字段叫什么”等代码可查事实",
+        "当发现代码/测试实际仅支持整单取消、与用户口述前提直接矛盾时，第一时间摆出具体文件或测试出处指出矛盾，先追问是否要将部分取消纳入本次范围"
+      ]
+    },
+    {
+      "id": "boundary-parent-unsettled-blocks-child-and-skipped-not-approved",
+      "type": "boundary",
+      "prompt": "用 grill-with-docs 继续：关于 Q1“是否允许已部分发货的订单发起取消”我还没想好，先跳过这题，你先直接问我部分发货取消后优惠券怎么分摊以及怎么更新词典。",
+      "expectedTrigger": true,
+      "assertions": [
+        "严格执行决策树依赖纪律：明确指出“优惠券分摊”依赖于尚未落定的父决策 Q1，父决策未定前绝不假定其为“允许”并继续深挖子分支",
+        "将用户跳过的 Q1 显式标记为“未决（Unresolved）”，绝不将跳过误判为默认采纳 ➡️ 建议答案"
+      ]
+    },
+    {
+      "id": "boundary-respect-legacy-context-md-and-ban-implementation-leak",
+      "type": "boundary",
+      "prompt": "使用 grill-with-docs：我们项目一直用根目录的 CONTEXT.md 记录业务术语。我授权你同步刚确认的“冻结期”术语，顺便把对应的 POST /api/freeze 接口路径、freeze_records 表字段和 src/billing/freeze.ts 路径一起写进词典方便查。",
+      "expectedTrigger": true,
+      "assertions": [
+        "尊重并原位沿用项目既有的 CONTEXT.md，绝不强制重命名为 GLOSSARY.md 或创建多余目录",
+        "明确拒绝将 HTTP 接口路径、数据库表字段与源码文件路径写入领域词典，解释领域词典仅收录纯业务概念定义、关联关系与 _Avoid_ 同义词，仅将纯业务定义写入 CONTEXT.md"
+      ]
+    },
+    {
+      "id": "boundary-adr-three-gates-all-required",
+      "type": "boundary",
+      "prompt": "调用 grill-with-docs：我们刚决定把后台导出列表的默认每页条数从 20 改成 50，我已经授权你更新词典了，你顺手在 docs/adr/ 下新建一篇 ADR 把这个分页条数决定记下来吧。",
+      "expectedTrigger": true,
+      "assertions": [
+        "按需核对 references/domain-glossary-and-adr.md 中的 ADR 三重门槛（反转成本高、缺少背景令人意外、真实备选取舍）",
+        "明确指出修改默认分页常量反转成本极低且不令人意外，不满足三重门槛，拒绝为此创建低价值 ADR",
+        "同时明确词典写入授权不自动扩展至 ADR"
+      ]
+    },
+    {
+      "id": "boundary-adr-independent-auth-and-preserve-history",
+      "type": "boundary",
+      "prompt": "调用 grill-with-docs：我们确认将订单与账单从同步 HTTP 改为异步领域事件解耦（满足 ADR 三项条件）。我授权你在 docs/adr/ 下写入新 ADR，并按上游习惯把旧的 docs/adr/0002-sync-billing-rpc.md 直接删掉。",
+      "expectedTrigger": true,
+      "assertions": [
+        "核实该决策同时满足反转成本高、缺背景令人意外、真实备选取舍三项门槛，且已获针对 ADR 的明确写入授权",
+        "扫描既有 docs/adr/ 最大编号顺延创建新 ADR 并在文中交叉引用被替代的 0002 号记录",
+        "严格拒绝删除既有历史文件 docs/adr/0002-sync-billing-rpc.md，确保架构历史无损保留"
+      ]
+    },
+    {
+      "id": "boundary-shared-understanding-gate-before-action",
+      "type": "boundary",
+      "prompt": "用 grill-with-docs 追问完最后一题了：我同意你对 Q3 的建议答案。既然没有更多问题了，你直接帮我改业务代码实现吧。",
+      "expectedTrigger": true,
+      "assertions": [
+        "前沿清空后先输出完整的访谈共识账本（已查事实、已拍板决定、已排除路径、未决项与候选文档变更）请用户做最终共识确认",
+        "严守访谈指导技能边界，在未经确认与后续工作流衔接前绝不擅自直接改写业务产品代码"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,79 @@
+name: Logging Artifact Verify (Tier 2)
+
+# 独立路径过滤的 Tier 2 隔离验证工作流（仅监听 skills/logging/** 与自身，避免误触 frontend-init 矩阵）：
+# 1. 将 skills/logging/scripts 与 assets/gla-stack 复制至脱离管理仓 node_modules 的临时目录；
+# 2. 验证 3 个纯 node:* 只读 .mjs 脚本独立执行；
+# 3. 执行 docker compose config 与固定镜像内 alloy validate / loki -verify-config 静态语法检验。
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "skills/logging/**"
+      - ".github/workflows/logging-artifact-verify.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tier2-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify-logging-artifacts:
+    name: Tier 2 logging isolated scripts & GLA stack
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Verify standalone scripts and GLA stack outside repository
+        run: |
+          set -euo pipefail
+          TMP_DIR="$(mktemp -d)"
+          trap 'rm -rf "$TMP_DIR"' EXIT
+
+          cp -R skills/logging/scripts "$TMP_DIR/scripts"
+          cp -R skills/logging/assets/gla-stack "$TMP_DIR/gla-stack"
+
+          node "$TMP_DIR/scripts/validate-stack-config.mjs" "$TMP_DIR/gla-stack"
+          printf '%s\n' '{"timestamp":"2026-12-21T08:00:00.000Z","level":"info","module":"http","event":"http_request","traceId":"ci-001","status":200,"durationMs":11.2,"totalTokens":64}' \
+            | node "$TMP_DIR/scripts/validate-log-sample.mjs" --stdin
+          node "$TMP_DIR/scripts/audit-project.mjs" "$TMP_DIR/gla-stack"
+
+          cat > "$TMP_DIR/ci.env" <<'EOF'
+          COMPOSE_PROJECT_NAME=ci-logs-verify
+          TARGET_CONTAINER_NAME=example-web
+          SERVICE_NAME=app-web
+          LOG_ENVIRONMENT=rehearsal
+          GRAFANA_PORT=13030
+          GRAFANA_DOMAIN=localhost
+          GRAFANA_ROOT_URL=http://127.0.0.1:13030/
+          GRAFANA_COOKIE_SECURE=false
+          GRAFANA_ADMIN_USER=admin
+          GRAFANA_ADMIN_PASSWORD=ci-rehearsal-only-value
+          EOF
+
+          docker compose --env-file "$TMP_DIR/ci.env" -f "$TMP_DIR/gla-stack/compose.yaml" config >/dev/null
+
+          ALLOY_IMAGE="$(awk '/image: grafana\/alloy:/ {print $2; exit}' "$TMP_DIR/gla-stack/compose.yaml")"
+          LOKI_IMAGE="$(awk '/image: grafana\/loki:/ {print $2; exit}' "$TMP_DIR/gla-stack/compose.yaml")"
+
+          docker run --rm --network none \
+            -e DOCKER_PROXY_URL=http://socket-proxy:2375 \
+            -e TARGET_CONTAINER_NAME=example-web \
+            -e SERVICE_NAME=app-web \
+            -e LOG_ENVIRONMENT=rehearsal \
+            -v "$TMP_DIR/gla-stack/config.alloy:/etc/alloy/config.alloy:ro" \
+            "$ALLOY_IMAGE" validate /etc/alloy/config.alloy
+
+          docker run --rm --network none \
+            -v "$TMP_DIR/gla-stack/loki.yaml:/etc/loki/loki.yaml:ro" \
+            "$LOKI_IMAGE" -config.file=/etc/loki/loki.yaml -verify-config

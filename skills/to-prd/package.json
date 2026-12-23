@@ -1,0 +1,7 @@
+{
+  "name": "@local-skill/to-prd",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "description": "Synthesizes settled design discussions, codebase facts, domain glossary terms, and ADRs into a structured 9-section Markdown PRD without re-running a full interview, keeping online tracker publishing behind explicit multi-step confirmation. Invoke explicitly when turning reviewed decisions into a reviewable PRD draft; not for initial brainstorming, open-ended grilling, or unapproved issue creation."
+}

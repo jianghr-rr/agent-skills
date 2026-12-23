@@ -70,8 +70,9 @@ function run(): number {
     return 0;
   }
 
+  const subArgs = args.slice(1).filter((token) => token !== "--");
   const parsed = parseArgs({
-    args: args.slice(1),
+    args: subArgs,
     allowPositionals: true,
     options: {
       all: { type: "boolean", default: false },

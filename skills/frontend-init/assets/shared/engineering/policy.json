@@ -1,13 +1,17 @@
 {
-  "schemaVersion": "1.0.0",
+  "schemaVersion": "1.1.0",
   "budgets": {
     "initialJsGzipBytes": 256000,
     "initialCssGzipBytes": 61440,
+    "maxChunkGzipBytes": 153600,
+    "ratchetSlackBytes": 1024,
     "allowPublicSourceMaps": false
   },
   "boundaries": {
     "layerOrder": ["app", "pages", "features", "shared"],
     "serverLayer": "server",
+    "entryMode": "barrel",
+    "serverEntryPatterns": ["app/api/"],
     "featurePublicEntries": ["index.ts", "index.tsx", "index.js", "index.mjs"]
   },
   "observability": {

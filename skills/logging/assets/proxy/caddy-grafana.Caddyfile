@@ -1,0 +1,23 @@
+# Caddy 自动 HTTPS + Grafana Live WebSocket 反向代理模板
+# 使用前替换 logs.example.com 与上游回环地址（若 Caddy 运行在容器内，改用专用网络服务名 grafana:3000）
+# 配套在 Grafana .env 设置：
+#   GRAFANA_DOMAIN=logs.example.com
+#   GRAFANA_ROOT_URL=https://logs.example.com/
+#   GRAFANA_COOKIE_SECURE=true
+
+logs.example.com {
+    encode zstd gzip
+
+    header {
+        X-Content-Type-Options "nosniff"
+        X-Frame-Options "SAMEORIGIN"
+        -Server
+    }
+
+    # Caddy reverse_proxy 原生支持 HTTP/1.1 WebSocket（含 /api/live/ws）
+    reverse_proxy 127.0.0.1:3030 {
+        header_up Host {http.request.host}
+        header_up X-Real-IP {remote_host}
+        header_up X-Forwarded-Proto {scheme}
+    }
+}

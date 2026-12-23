@@ -79,4 +79,5 @@
 
 1. **目录软链接发现实测（已完成 · 2026-12-21）**：通过只读核查本机 `~/.gemini/config/skills/` 与当前 Antigravity 会话技能加载列表，实证 `open-code-review -> ../../../.agents/skills/open-code-review` 等目录软链接可被 Antigravity 原生发现加载，且优先级高于 `~/.agents/skills/`。据此 Feature `009` 正式采用 ADR-0005 方案 A（无状态直连软链接）。
 2. **`skills.json` 备选清单方案（保留备选）**：仅当未来 Antigravity 版本改变目录软链扫描行为时按 ADR-0005 启用。
-3. **`disable-model-invocation: true` 行为实测（待验证 · 留待 M6 实测）**：尚未在真实 Antigravity 中对 `user-invoked` Skill 做专项触发测试，兼容性矩阵继续诚实标注为“尚未确认”。
+3. **`disable-model-invocation: true` 行为实测（待验证 · 留待真实宿主专项实测）**：尚未在真实 Antigravity 中对 `user-invoked` Skill（如 Feature `019` 引入的 `grill-with-docs` 与 `to-prd`）做隐式拒触发专项实测，兼容性矩阵继续诚实标注为“尚未确认”，并在所有 `user-invoked` Skill 正文首段保留显式人工确认与只读/拒发单护栏兜底。
+4. **内置 Slash Command 同名避让（已落地 · Feature `019`）**：Antigravity 官方内置 `/grill-me` 命令，自定义同名 Skill 无法保证跨版本稳定覆盖或预期优先级，故本仓仅分发融合完整决策树与受控领域文档能力的 `grill-with-docs`，不分发同名 `grill-me`。

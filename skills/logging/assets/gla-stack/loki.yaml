@@ -1,0 +1,53 @@
+# Grafana Loki 3.x 单进程参考配置（TSDB Schema v13 + Compactor 异步保留清理）
+# 仅运行于纯内部 logs-internal 网络，严禁映射端口至宿主机或公网。
+
+auth_enabled: false
+
+server:
+  http_listen_port: 3100
+  log_level: info
+
+common:
+  path_prefix: /loki
+  replication_factor: 1
+  ring:
+    kvstore:
+      store: inmemory
+
+schema_config:
+  configs:
+    - from: 2024-01-01
+      store: tsdb
+      object_store: filesystem
+      schema: v13
+      index:
+        prefix: index_
+        # Compactor 过期清理强依赖 24h 索引分片周期
+        period: 24h
+
+storage_config:
+  tsdb_shipper:
+    active_index_directory: /loki/tsdb-index
+    cache_location: /loki/tsdb-cache
+  filesystem:
+    directory: /loki/chunks
+
+limits_config:
+  # 起步保留期建议 7 天（168h）；上线 24-72 小时实测日增量后校准。
+  # 注意：保留期非磁盘硬上限，实际磁盘回收为异步执行。
+  retention_period: 168h
+  reject_old_samples: true
+  reject_old_samples_max_age: 168h
+  # 轻量纯 JSON 模式关闭 Structured Metadata；接入 OTLP 时可改为 true（需保持 TSDB v13）
+  allow_structured_metadata: false
+
+compactor:
+  working_directory: /loki/compactor
+  compaction_interval: 10m
+  retention_enabled: true
+  retention_delete_delay: 2h
+  retention_delete_worker_count: 150
+  delete_request_store: filesystem
+
+analytics:
+  reporting_enabled: false
