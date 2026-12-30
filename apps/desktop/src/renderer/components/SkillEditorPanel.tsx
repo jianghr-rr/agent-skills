@@ -1,5 +1,6 @@
 import type { AssetId, AssetKind, AuthoringMode } from "@skill-studio/shared";
 import { type ReactElement, useCallback, useEffect, useState } from "react";
+import { StatusBadge, StudioIcon } from "./StudioIcons";
 
 interface FileTreeNode {
   readonly relativePath: string;
@@ -55,16 +56,24 @@ function renderMarkdownPreview(markdown: string): ReactElement[] {
     const heading = /^(#{1,6})\s+(.*)$/.exec(line);
     if (heading) {
       const level = heading[1]?.length ?? 1;
-      const size = Math.max(13, 22 - level * 2);
+      const size = Math.max(13, 21 - level * 2);
       return (
-        <div key={key} style={{ fontSize: size, fontWeight: 700, margin: "6px 0 2px" }}>
+        <div
+          key={key}
+          style={{
+            fontSize: size,
+            fontWeight: 700,
+            margin: "8px 0 3px",
+            color: "var(--ag-fg)",
+          }}
+        >
           {heading[2]}
         </div>
       );
     }
     if (/^\s*[-*]\s+/.test(line)) {
       return (
-        <div key={key} style={{ paddingLeft: 14 }}>
+        <div key={key} style={{ paddingLeft: 14, color: "var(--ag-fg-secondary)" }}>
           • {line.replace(/^\s*[-*]\s+/, "")}
         </div>
       );
@@ -76,17 +85,32 @@ function renderMarkdownPreview(markdown: string): ReactElement[] {
   });
 }
 
-const buttonStyle = {
-  padding: "6px 10px",
-  borderRadius: 6,
-  border: "1px solid #cbd5e1",
-  backgroundColor: "#ffffff",
-  cursor: "pointer",
-  fontSize: 13,
-} as const;
+function renderPatchLines(unifiedPatch: string): ReactElement[] {
+  const occurrence = new Map<string, number>();
+  return unifiedPatch.split("\n").map((line) => {
+    const count = (occurrence.get(line) ?? 0) + 1;
+    occurrence.set(line, count);
+    const key = `${count}:${line}`;
+    const isAdd = line.startsWith("+") && !line.startsWith("+++");
+    const isDel = line.startsWith("-") && !line.startsWith("---");
+    const isHunk = line.startsWith("@@");
+    const lineClass = isAdd
+      ? "ag-diff-line ag-diff-line--add"
+      : isDel
+        ? "ag-diff-line ag-diff-line--del"
+        : isHunk
+          ? "ag-diff-line ag-diff-line--hunk"
+          : "ag-diff-line";
+    return (
+      <div key={key} className={lineClass}>
+        {line}
+      </div>
+    );
+  });
+}
 
 /**
- * Skill editor panel (T044): file tree, Markdown editor + preview, dev vs stable diff,
+ * Skill editor panel: IDE three-column file tree, Markdown editor + preview, dev vs stable diff,
  * external editor launch, readonly banner with adapted fork action, and publish snapshot modal.
  */
 export function SkillEditorPanel(props: SkillEditorPanelProps): ReactElement {
@@ -241,82 +265,56 @@ export function SkillEditorPanel(props: SkillEditorPanelProps): ReactElement {
   const fileEntries = tree?.entries.filter((e) => e.entryType === "file") ?? [];
 
   return (
-    <section
-      aria-label="资产文档编辑器"
-      style={{
-        backgroundColor: "#ffffff",
-        border: "1px solid #e2e8f0",
-        borderRadius: 10,
-        padding: 16,
-        display: "flex",
-        flexDirection: "column",
-        gap: 12,
-      }}
-    >
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-        <h2 style={{ margin: 0, fontSize: 16 }}>文档编辑：{skillName}</h2>
+    <section aria-label="资产文档编辑器" className="ag-card">
+      <div className="ag-row-between">
+        <div className="ag-row">
+          <StudioIcon name="file-code" size={16} />
+          <h2 className="ag-section-title">文档编辑：{skillName}</h2>
+          <code>{selectedPath}</code>
+        </div>
         {!isReadonly ? (
-          <span style={{ fontSize: 12, color: "#475569" }}>
+          <StatusBadge tone={activeSnapshot ? "success" : "neutral"} mono={Boolean(activeSnapshot)}>
             当前生效稳定快照：
             {activeSnapshot ? activeSnapshot.snapshot.versionLabel : "尚未发布"}
-          </span>
+          </StatusBadge>
         ) : null}
       </div>
 
       {isReadonly ? (
-        <div
-          role="note"
-          aria-label="只读原版提示"
-          style={{
-            padding: 10,
-            borderRadius: 8,
-            backgroundColor: "#fffbeb",
-            border: "1px solid #fde68a",
-            color: "#92400e",
-            fontSize: 13,
-            display: "flex",
-            justifyContent: "space-between",
-            alignItems: "center",
-            gap: 10,
-          }}
-        >
+        <div role="note" aria-label="只读原版提示" className="ag-banner ag-banner--warning">
           <span>第三方原版资产（只读）：如需定制请创建拥有独立身份的本地改编副本。</span>
-          <button type="button" onClick={() => void handleFork()} style={buttonStyle}>
+          <button type="button" onClick={() => void handleFork()} className="ag-btn ag-btn--sm">
             创建本地改编副本
           </button>
         </div>
       ) : null}
 
       {error ? (
-        <div role="alert" style={{ color: "#b91c1c", fontSize: 13 }}>
-          {error}
+        <div role="alert" className="ag-banner ag-banner--danger">
+          <span>{error}</span>
         </div>
       ) : null}
-      {message ? (
-        <output style={{ display: "block", color: "#15803d", fontSize: 13 }}>{message}</output>
-      ) : null}
 
-      <div style={{ display: "grid", gridTemplateColumns: "200px 1fr 1fr", gap: 12 }}>
-        <nav aria-label="资产文件树" style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-          {fileEntries.map((entry) => (
-            <button
-              key={entry.relativePath}
-              type="button"
-              onClick={() => {
-                setSelectedPath(entry.relativePath);
-                void loadFile(entry.relativePath);
-              }}
-              style={{
-                ...buttonStyle,
-                textAlign: "left",
-                fontFamily: "ui-monospace, Menlo, monospace",
-                fontSize: 12,
-                backgroundColor: entry.relativePath === selectedPath ? "#eff6ff" : "#ffffff",
-              }}
-            >
-              {entry.relativePath}
-            </button>
-          ))}
+      {message ? <output className="ag-banner ag-banner--success">{message}</output> : null}
+
+      <div className="ag-editor-grid">
+        <nav aria-label="资产文件树" className="ag-file-tree">
+          {fileEntries.map((entry) => {
+            const active = entry.relativePath === selectedPath;
+            return (
+              <button
+                key={entry.relativePath}
+                type="button"
+                onClick={() => {
+                  setSelectedPath(entry.relativePath);
+                  void loadFile(entry.relativePath);
+                }}
+                className={`ag-file-tree__btn${active ? " ag-file-tree__btn--active" : ""}`}
+              >
+                {entry.relativePath}
+              </button>
+            );
+          })}
         </nav>
 
         <textarea
@@ -328,78 +326,55 @@ export function SkillEditorPanel(props: SkillEditorPanelProps): ReactElement {
             setIsDirty(true);
           }}
           rows={18}
-          style={{
-            fontFamily: "ui-monospace, Menlo, monospace",
-            fontSize: 12,
-            padding: 8,
-            borderRadius: 6,
-            border: "1px solid #cbd5e1",
-            backgroundColor: isReadonly ? "#f8fafc" : "#ffffff",
-          }}
+          className="ag-textarea ag-code-editor"
         />
 
-        <section
-          aria-label="Markdown 实时预览"
-          style={{
-            border: "1px solid #e2e8f0",
-            borderRadius: 6,
-            padding: 10,
-            fontSize: 13,
-            overflow: "auto",
-            maxHeight: 360,
-          }}
-        >
+        <section aria-label="Markdown 实时预览" className="ag-md-preview">
           {renderMarkdownPreview(content)}
         </section>
       </div>
 
       {!isReadonly ? (
-        <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+        <div className="ag-row">
           <button
             type="button"
             disabled={!isDirty}
             onClick={() => void handleSave()}
-            style={{
-              ...buttonStyle,
-              backgroundColor: isDirty ? "#1d4ed8" : "#e2e8f0",
-              color: isDirty ? "#ffffff" : "#64748b",
-            }}
+            className="ag-btn ag-btn--primary"
           >
             保存开发源码
           </button>
-          <button type="button" onClick={() => void handleDiff()} style={buttonStyle}>
+          <button type="button" onClick={() => void handleDiff()} className="ag-btn">
             对比开发态与稳定快照
           </button>
-          <button type="button" onClick={() => void handleOpenExternal()} style={buttonStyle}>
+          <button type="button" onClick={() => void handleOpenExternal()} className="ag-btn">
             在外部编辑器中打开
           </button>
-          <button type="button" onClick={() => setPublishOpen(true)} style={buttonStyle}>
+          <button
+            type="button"
+            onClick={() => setPublishOpen(true)}
+            className="ag-btn ag-btn--soft"
+          >
             发布稳定快照
           </button>
         </div>
       ) : null}
 
       {diff ? (
-        <section aria-label="开发态与稳定快照差异" style={{ fontSize: 12 }}>
-          <strong>
+        <section aria-label="开发态与稳定快照差异" className="ag-stack-sm">
+          <strong style={{ fontSize: 12.5 }}>
             {diff.hasChanges
               ? `开发源码相对${diff.hasActiveSnapshot ? "当前稳定快照" : "空快照"}存在 ${diff.files.length} 个文件差异`
               : "开发源码与当前稳定快照完全一致"}
           </strong>
           {diff.files.map((f) => (
-            <pre
-              key={f.path}
-              style={{
-                margin: "6px 0 0",
-                padding: 8,
-                backgroundColor: "#0f172a",
-                color: "#e2e8f0",
-                borderRadius: 6,
-                overflowX: "auto",
-              }}
-            >
-              {f.unifiedPatch}
-            </pre>
+            <div key={f.path} className="ag-diff-file">
+              <div className="ag-diff-file__header">
+                <strong className="ag-mono">{f.path}</strong>
+                <StatusBadge tone="primary">{f.status}</StatusBadge>
+              </div>
+              <pre className="ag-diff-pre">{renderPatchLines(f.unifiedPatch)}</pre>
+            </div>
           ))}
         </section>
       ) : null}
@@ -409,44 +384,20 @@ export function SkillEditorPanel(props: SkillEditorPanelProps): ReactElement {
           role="dialog"
           aria-modal="true"
           aria-label="发布稳定快照"
-          style={{
-            position: "fixed",
-            inset: 0,
-            backgroundColor: "rgba(15, 23, 42, 0.45)",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-          }}
+          className="ag-modal-backdrop"
         >
-          <div
-            style={{
-              backgroundColor: "#ffffff",
-              borderRadius: 10,
-              padding: 20,
-              width: 440,
-              display: "flex",
-              flexDirection: "column",
-              gap: 10,
-            }}
-          >
-            <h3 style={{ margin: 0, fontSize: 16 }}>发布稳定快照：{skillName}</h3>
-            <p style={{ margin: 0, fontSize: 12, color: "#475569" }}>
+          <div className="ag-modal ag-modal--sm">
+            <h3 className="ag-modal__title">
+              发布稳定快照：<code>{skillName}</code>
+            </h3>
+            <p className="ag-secondary" style={{ margin: 0 }}>
               将冻结当前开发源码为不可变稳定快照，并原子切换稳定模式宿主的生效版本；不会自动执行 Git
               提交或推送。
             </p>
             {isDirty ? (
-              <p
-                role="status"
-                style={{
-                  margin: 0,
-                  padding: "6px 8px",
-                  borderRadius: 6,
-                  backgroundColor: "#eff6ff",
-                  color: "#1e40af",
-                  fontSize: 12,
-                }}
-              >
-                检测到当前文件（{selectedPath}）有未保存修改，确认发布时将先自动保存再冻结快照。
+              <p role="status" className="ag-banner ag-banner--info" style={{ margin: 0 }}>
+                检测到当前文件（<code>{selectedPath}</code>
+                ）有未保存修改，确认发布时将先自动保存再冻结快照。
               </p>
             ) : null}
             <input
@@ -454,23 +405,23 @@ export function SkillEditorPanel(props: SkillEditorPanelProps): ReactElement {
               placeholder="例如 v0.2.0"
               value={publishLabel}
               onChange={(e) => setPublishLabel(e.target.value)}
-              style={{ padding: "6px 8px", borderRadius: 6, border: "1px solid #cbd5e1" }}
+              className="ag-input ag-mono"
             />
             <input
               aria-label="发布说明"
               placeholder="可选发布说明"
               value={publishNote}
               onChange={(e) => setPublishNote(e.target.value)}
-              style={{ padding: "6px 8px", borderRadius: 6, border: "1px solid #cbd5e1" }}
+              className="ag-input"
             />
-            <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
-              <button type="button" onClick={() => setPublishOpen(false)} style={buttonStyle}>
+            <div className="ag-modal__footer">
+              <button type="button" onClick={() => setPublishOpen(false)} className="ag-btn">
                 取消
               </button>
               <button
                 type="button"
                 onClick={() => void handlePublish()}
-                style={{ ...buttonStyle, backgroundColor: "#1d4ed8", color: "#ffffff" }}
+                className="ag-btn ag-btn--primary"
               >
                 确认发布
               </button>

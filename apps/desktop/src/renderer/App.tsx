@@ -2,6 +2,8 @@ import type { AssetId, RegisteredLibrary } from "@skill-studio/shared";
 import { lazy, type ReactElement, Suspense, useCallback, useEffect, useState } from "react";
 import "../preload/bridge";
 import { GitStatusBarBadge } from "./components/GitSyncPanel";
+import { StudioIcon, type StudioIconName } from "./components/StudioIcons";
+import { type StudioThemePreference, useStudioTheme } from "./theme/useStudioTheme";
 import { OverviewView } from "./views/OverviewView";
 
 const AgentsView = lazy(async () => ({
@@ -29,31 +31,80 @@ const WorkflowsView = lazy(async () => ({
 export type StudioNavSection =
   "overview" | "library" | "sources" | "workflows" | "updates" | "agents" | "doctor" | "settings";
 
-interface NavItem {
+export interface NavItem {
   readonly id: StudioNavSection;
   readonly zhLabel: string;
   readonly enLabel: string;
+  readonly icon: StudioIconName;
 }
 
-const OVERVIEW_NAV_ITEM: NavItem = { id: "overview", zhLabel: "概览", enLabel: "Overview" };
+export interface NavGroup {
+  readonly groupId: "workspace" | "assets" | "operations";
+  readonly groupLabel: "工作台" | "资产与编排" | "宿主与系统";
+  readonly items: readonly NavItem[];
+}
 
-export const STUDIO_NAV_ITEMS: readonly NavItem[] = [
-  OVERVIEW_NAV_ITEM,
-  { id: "library", zhLabel: "技能库", enLabel: "Library" },
-  { id: "sources", zhLabel: "来源", enLabel: "Sources" },
-  { id: "workflows", zhLabel: "工作流", enLabel: "Workflows" },
-  { id: "updates", zhLabel: "更新中心", enLabel: "Updates" },
-  { id: "agents", zhLabel: "宿主管理", enLabel: "Agents" },
-  { id: "doctor", zhLabel: "健康检查", enLabel: "Doctor" },
-  { id: "settings", zhLabel: "设置", enLabel: "Settings" },
+const OVERVIEW_NAV_ITEM: NavItem = {
+  id: "overview",
+  zhLabel: "概览",
+  enLabel: "Overview",
+  icon: "overview",
+};
+
+export const STUDIO_NAV_GROUPS: readonly NavGroup[] = [
+  {
+    groupId: "workspace",
+    groupLabel: "工作台",
+    items: [OVERVIEW_NAV_ITEM],
+  },
+  {
+    groupId: "assets",
+    groupLabel: "资产与编排",
+    items: [
+      { id: "library", zhLabel: "技能库", enLabel: "Library", icon: "library" },
+      { id: "sources", zhLabel: "来源", enLabel: "Sources", icon: "sources" },
+      { id: "workflows", zhLabel: "工作流", enLabel: "Workflows", icon: "workflows" },
+    ],
+  },
+  {
+    groupId: "operations",
+    groupLabel: "宿主与系统",
+    items: [
+      { id: "updates", zhLabel: "更新中心", enLabel: "Updates", icon: "updates" },
+      { id: "agents", zhLabel: "宿主管理", enLabel: "Agents", icon: "agents" },
+      { id: "doctor", zhLabel: "健康检查", enLabel: "Doctor", icon: "doctor" },
+      { id: "settings", zhLabel: "设置", enLabel: "Settings", icon: "settings" },
+    ],
+  },
 ];
 
+export const STUDIO_NAV_ITEMS: readonly NavItem[] = STUDIO_NAV_GROUPS.flatMap((g) => g.items);
+
+const THEME_OPTIONS: ReadonlyArray<{
+  readonly id: StudioThemePreference;
+  readonly label: string;
+  readonly icon: StudioIconName;
+}> = [
+  { id: "dark", label: "深色", icon: "moon" },
+  { id: "light", label: "浅色", icon: "sun" },
+  { id: "system", label: "系统", icon: "monitor" },
+];
+
+function detectMacPlatform(): boolean {
+  if (typeof navigator === "undefined") {
+    return false;
+  }
+  return /Mac/i.test(navigator.platform || navigator.userAgent);
+}
+
 export function App(): ReactElement {
+  const { preference: themePreference, setPreference: setThemePreference } = useStudioTheme();
   const [activeNav, setActiveNav] = useState<StudioNavSection>("overview");
   const [libraries, setLibraries] = useState<RegisteredLibrary[]>([]);
   const [activeLibrary, setActiveLibrary] = useState<RegisteredLibrary | null>(null);
   const [focusedAssetId, setFocusedAssetId] = useState<AssetId | null>(null);
   const [topErrorMessage, setTopErrorMessage] = useState<string | null>(null);
+  const isMac = detectMacPlatform();
 
   const refreshLibraries = useCallback(async () => {
     const [listResp, activeResp] = await Promise.all([
@@ -102,6 +153,7 @@ export function App(): ReactElement {
   }
 
   const activeItem = STUDIO_NAV_ITEMS.find((item) => item.id === activeNav) ?? OVERVIEW_NAV_ITEM;
+  const isLibrarySplitView = activeNav === "library" && activeLibrary !== null;
 
   function renderActiveMainView(): ReactElement {
     if (activeNav === "overview") {
@@ -181,95 +233,61 @@ export function App(): ReactElement {
       );
     }
     return (
-      <div
-        style={{
-          backgroundColor: "#ffffff",
-          border: "1px solid #e2e8f0",
-          borderRadius: 10,
-          padding: 20,
-        }}
-      >
-        <p style={{ margin: 0, color: "#475569" }}>
-          当前模块：{activeItem.zhLabel}（{activeItem.enLabel}）
-        </p>
+      <div className="ag-card">
+        <p className="ag-secondary">当前模块：{activeItem.zhLabel}</p>
       </div>
     );
   }
 
   return (
-    <div
-      data-testid="skill-studio-shell"
-      style={{
-        display: "flex",
-        minHeight: "100vh",
-        fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif',
-        color: "#0f172a",
-        backgroundColor: "#f8fafc",
-      }}
-    >
-      <aside
-        style={{
-          width: 220,
-          borderRight: "1px solid #e2e8f0",
-          backgroundColor: "#ffffff",
-          padding: "16px 12px",
-          display: "flex",
-          flexDirection: "column",
-          gap: 8,
-        }}
-      >
-        <div style={{ padding: "4px 8px 12px", borderBottom: "1px solid #f1f5f9" }}>
-          <strong style={{ fontSize: 16 }}>Skill Studio</strong>
-          <div style={{ fontSize: 12, color: "#64748b" }}>本地优先个人资产库</div>
+    <div data-testid="skill-studio-shell" className="ag-shell">
+      <aside className={`ag-sidebar${isMac ? " ag-sidebar--mac" : ""}`}>
+        <div className="ag-sidebar__brand ag-drag-region">
+          <span className="ag-brand-mark" aria-hidden="true">
+            <StudioIcon name="sparkles" size={16} />
+          </span>
+          <div className="ag-brand-text">
+            <strong className="ag-brand-title">Skill Studio</strong>
+            <span className="ag-brand-subtitle">本地优先个人资产库</span>
+          </div>
         </div>
-        <nav aria-label="主导航" style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-          {STUDIO_NAV_ITEMS.map((item) => {
-            const selected = item.id === activeNav;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                data-testid={`nav-${item.id}`}
-                aria-current={selected ? "page" : undefined}
-                onClick={() => setActiveNav(item.id)}
-                style={{
-                  textAlign: "left",
-                  padding: "8px 10px",
-                  borderRadius: 6,
-                  border: "none",
-                  cursor: "pointer",
-                  fontSize: 14,
-                  fontWeight: selected ? 600 : 400,
-                  backgroundColor: selected ? "#eff6ff" : "transparent",
-                  color: selected ? "#1d4ed8" : "#334155",
-                }}
-              >
-                {item.zhLabel} ({item.enLabel})
-              </button>
-            );
-          })}
+
+        <nav aria-label="主导航" className="ag-sidebar__nav">
+          {STUDIO_NAV_GROUPS.map((group) => (
+            <div key={group.groupId} className="ag-nav-group">
+              <div className="ag-nav-group__label">{group.groupLabel}</div>
+              {group.items.map((item) => {
+                const selected = item.id === activeNav;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    data-testid={`nav-${item.id}`}
+                    aria-current={selected ? "page" : undefined}
+                    onClick={() => setActiveNav(item.id)}
+                    className={`ag-nav-btn${selected ? " ag-nav-btn--active" : ""}`}
+                  >
+                    <StudioIcon name={item.icon} size={16} />
+                    <span>{item.zhLabel}</span>
+                  </button>
+                );
+              })}
+            </div>
+          ))}
         </nav>
       </aside>
 
-      <main style={{ flex: 1, padding: 24, display: "flex", flexDirection: "column", gap: 18 }}>
-        <header
-          style={{
-            display: "flex",
-            justifyContent: "space-between",
-            alignItems: "center",
-            paddingBottom: 14,
-            borderBottom: "1px solid #e2e8f0",
-            gap: 12,
-          }}
-        >
-          <h1 style={{ margin: 0, fontSize: 22 }}>
-            {activeItem.zhLabel} · {activeItem.enLabel}
-          </h1>
+      <main className="ag-main">
+        <header className="ag-topbar ag-drag-region">
+          <div className="ag-topbar__heading">
+            <h1 className="ag-topbar__title">{activeItem.zhLabel}</h1>
+            <span className="ag-topbar__subtitle">{activeItem.enLabel}</span>
+          </div>
 
-          <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+          <div className="ag-topbar__controls ag-no-drag">
             {libraries.length > 0 ? (
-              <label style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 13 }}>
-                <span style={{ color: "#475569" }}>当前资产库:</span>
+              <label className="ag-topbar__lib-picker">
+                <span>当前资产库:</span>
                 <select
                   aria-label="切换当前活动资产库"
                   value={activeLibrary?.libraryId ?? ""}
@@ -278,12 +296,7 @@ export function App(): ReactElement {
                       void handleSwitchLibrary(e.target.value);
                     }
                   }}
-                  style={{
-                    padding: "6px 10px",
-                    borderRadius: 6,
-                    border: "1px solid #cbd5e1",
-                    backgroundColor: "#ffffff",
-                  }}
+                  className="ag-select"
                 >
                   {libraries.map((lib) => (
                     <option key={lib.libraryId} value={lib.libraryId}>
@@ -293,7 +306,7 @@ export function App(): ReactElement {
                 </select>
               </label>
             ) : (
-              <span style={{ fontSize: 13, color: "#64748b" }}>尚未激活资产库</span>
+              <span className="ag-muted">尚未激活资产库</span>
             )}
 
             <GitStatusBarBadge
@@ -301,43 +314,58 @@ export function App(): ReactElement {
               onOpenGitSettings={() => setActiveNav("settings")}
             />
 
+            <fieldset
+              data-testid="theme-switcher"
+              aria-label="切换外观主题"
+              className="ag-theme-switcher"
+            >
+              {THEME_OPTIONS.map((opt) => {
+                const active = themePreference === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    data-testid={`theme-option-${opt.id}`}
+                    aria-pressed={active}
+                    onClick={() => setThemePreference(opt.id)}
+                    className={`ag-theme-switcher__btn${active ? " ag-theme-switcher__btn--active" : ""}`}
+                  >
+                    <StudioIcon name={opt.icon} size={13} />
+                    <span>{opt.label}</span>
+                  </button>
+                );
+              })}
+            </fieldset>
+
             <button
               type="button"
               onClick={() => void refreshLibraries()}
-              style={{
-                padding: "6px 10px",
-                borderRadius: 6,
-                border: "1px solid #cbd5e1",
-                backgroundColor: "#ffffff",
-                cursor: "pointer",
-                fontSize: 13,
-              }}
+              className="ag-btn ag-btn--sm"
             >
-              刷新状态
+              <StudioIcon name="refresh" size={13} />
+              <span>刷新状态</span>
             </button>
           </div>
         </header>
 
         {topErrorMessage ? (
-          <div
-            role="alert"
-            style={{
-              padding: "10px 14px",
-              borderRadius: 8,
-              backgroundColor: "#fef2f2",
-              border: "1px solid #fecaca",
-              color: "#b91c1c",
-            }}
-          >
-            {topErrorMessage}
+          <div className="ag-top-alert-wrap">
+            <div role="alert" className="ag-banner ag-banner--danger">
+              <span>{topErrorMessage}</span>
+            </div>
           </div>
         ) : null}
 
-        <section data-testid={`view-${activeNav}`}>
-          <Suspense fallback={<div style={{ fontSize: 13, color: "#64748b" }}>加载视图中...</div>}>
-            {renderActiveMainView()}
-          </Suspense>
-        </section>
+        <div className={`ag-viewport${isLibrarySplitView ? " ag-viewport--split" : ""}`}>
+          <section
+            data-testid={`view-${activeNav}`}
+            className={`ag-view-section${isLibrarySplitView ? " ag-view-section--fill" : ""}`}
+          >
+            <Suspense fallback={<div className="ag-muted">加载视图中...</div>}>
+              {renderActiveMainView()}
+            </Suspense>
+          </section>
+        </div>
       </main>
     </div>
   );

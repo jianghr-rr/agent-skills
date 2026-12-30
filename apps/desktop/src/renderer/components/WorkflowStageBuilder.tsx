@@ -1,27 +1,12 @@
 import type { PortableDependencySlot, WorkflowStage } from "@skill-studio/shared";
 import { type DragEvent, type ReactElement, useState } from "react";
+import { StatusBadge, StudioIcon } from "./StudioIcons";
 
 export interface WorkflowStageBuilderProps {
   readonly stages: readonly WorkflowStage[];
   readonly slots: readonly PortableDependencySlot[];
   readonly onChange: (nextStages: WorkflowStage[]) => void;
 }
-
-const inputStyle = {
-  padding: "6px 9px",
-  borderRadius: 6,
-  border: "1px solid #cbd5e1",
-  fontSize: 13,
-};
-
-const smallBtnStyle = {
-  padding: "4px 9px",
-  borderRadius: 6,
-  border: "1px solid #cbd5e1",
-  backgroundColor: "#ffffff",
-  cursor: "pointer",
-  fontSize: 12,
-};
 
 function renumberStages(stages: readonly WorkflowStage[]): WorkflowStage[] {
   return stages.map((stg, idx) => ({
@@ -124,15 +109,15 @@ export function WorkflowStageBuilder(props: WorkflowStageBuilderProps): ReactEle
   }
 
   return (
-    <section
-      aria-label="可视化阶段拖拽编排器"
-      style={{ display: "flex", flexDirection: "column", gap: 12 }}
-    >
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-        <strong style={{ fontSize: 14 }}>
-          工作流阶段编排（支持拖拽卡片或上下移动排序 · 共 {stages.length} 个阶段）
-        </strong>
-        <button type="button" onClick={handleAddStage} style={smallBtnStyle}>
+    <section aria-label="可视化阶段拖拽编排器" className="ag-stack-sm">
+      <div className="ag-row-between">
+        <div className="ag-row">
+          <StudioIcon name="layers" size={15} />
+          <strong style={{ fontSize: 13.5 }}>
+            工作流阶段编排（支持拖拽卡片或上下移动排序 · 共 {stages.length} 个阶段）
+          </strong>
+        </div>
+        <button type="button" onClick={handleAddStage} className="ag-btn ag-btn--sm ag-btn--soft">
           + 添加工作流阶段
         </button>
       </div>
@@ -146,34 +131,24 @@ export function WorkflowStageBuilder(props: WorkflowStageBuilderProps): ReactEle
           onDragStart={(e) => handleDragStart(e, index)}
           onDragOver={(e) => e.preventDefault()}
           onDrop={(e) => handleDrop(e, index)}
-          style={{
-            border: dragIndex === index ? "2px dashed #2563eb" : "1px solid #cbd5e1",
-            borderRadius: 8,
-            padding: 14,
-            backgroundColor: "#f8fafc",
-            display: "flex",
-            flexDirection: "column",
-            gap: 10,
-          }}
+          onDragEnd={() => setDragIndex(null)}
+          className={`ag-subcard${dragIndex === index ? " ag-subcard--dashed" : ""}`}
         >
-          <div
-            style={{
-              display: "flex",
-              justifyContent: "space-between",
-              alignItems: "center",
-              gap: 8,
-            }}
-          >
-            <span style={{ fontSize: 13, fontWeight: 600, color: "#1e3a8a" }}>
-              阶段 #{stage.order}（ID: {stage.stageId} · 按住卡片可拖拽调整顺序）
-            </span>
-            <div style={{ display: "flex", gap: 6 }}>
+          <div className="ag-row-between">
+            <div className="ag-row">
+              <StatusBadge tone="primary" mono>
+                阶段 #{stage.order}
+              </StatusBadge>
+              <code style={{ fontSize: 12 }}>{stage.stageId}</code>
+              <span className="ag-muted">按住卡片可拖拽调整顺序</span>
+            </div>
+            <div className="ag-row">
               <button
                 type="button"
                 aria-label={`上移阶段 ${stage.stageId}`}
                 disabled={index === 0}
                 onClick={() => moveStage(index, index - 1)}
-                style={smallBtnStyle}
+                className="ag-btn ag-btn--sm"
               >
                 上移
               </button>
@@ -182,7 +157,7 @@ export function WorkflowStageBuilder(props: WorkflowStageBuilderProps): ReactEle
                 aria-label={`下移阶段 ${stage.stageId}`}
                 disabled={index === stages.length - 1}
                 onClick={() => moveStage(index, index + 1)}
-                style={smallBtnStyle}
+                className="ag-btn ag-btn--sm"
               >
                 下移
               </button>
@@ -191,31 +166,31 @@ export function WorkflowStageBuilder(props: WorkflowStageBuilderProps): ReactEle
                 aria-label={`删除阶段 ${stage.stageId}`}
                 disabled={stages.length <= 1}
                 onClick={() => handleRemoveStage(index)}
-                style={smallBtnStyle}
+                className="ag-btn ag-btn--sm ag-btn--danger-outline"
               >
                 删除阶段
               </button>
             </div>
           </div>
 
-          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
-            <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 12 }}>
-              <span>阶段标题</span>
+          <div className="ag-grid-2">
+            <label className="ag-field">
+              <span className="ag-field__label">阶段标题</span>
               <input
                 aria-label={`阶段标题 ${stage.stageId}`}
                 value={stage.title}
                 onChange={(e) => updateStageAt(index, { title: e.target.value })}
-                style={inputStyle}
+                className="ag-input"
               />
             </label>
 
-            <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 12 }}>
-              <span>关联依赖槽位（可选）</span>
+            <label className="ag-field">
+              <span className="ag-field__label">关联依赖槽位（可选）</span>
               <select
                 aria-label={`阶段关联槽位 ${stage.stageId}`}
                 value={stage.dependencySlotKey ?? ""}
                 onChange={(e) => updateStageAt(index, { dependencySlotKey: e.target.value })}
-                style={{ ...inputStyle, backgroundColor: "#ffffff" }}
+                className="ag-select"
               >
                 <option value="">（不调用外部子 Skill 槽位）</option>
                 {slots.map((slot) => (
@@ -227,42 +202,42 @@ export function WorkflowStageBuilder(props: WorkflowStageBuilderProps): ReactEle
             </label>
           </div>
 
-          <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 12 }}>
-            <span>阶段目标 (Goal)</span>
+          <label className="ag-field">
+            <span className="ag-field__label">阶段目标 (Goal)</span>
             <input
               aria-label={`阶段目标 ${stage.stageId}`}
               value={stage.goal}
               onChange={(e) => updateStageAt(index, { goal: e.target.value })}
-              style={inputStyle}
+              className="ag-input"
             />
           </label>
 
-          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
-            <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 12 }}>
-              <span>阶段输入（每行一条）</span>
+          <div className="ag-grid-2">
+            <label className="ag-field">
+              <span className="ag-field__label">阶段输入（每行一条）</span>
               <textarea
                 aria-label={`阶段输入 ${stage.stageId}`}
                 rows={2}
                 value={stage.inputs.join("\n")}
                 onChange={(e) => updateStageAt(index, { inputs: parseLines(e.target.value) })}
-                style={inputStyle}
+                className="ag-textarea"
               />
             </label>
 
-            <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 12 }}>
-              <span>交接输出（每行一条）</span>
+            <label className="ag-field">
+              <span className="ag-field__label">交接输出（每行一条）</span>
               <textarea
                 aria-label={`阶段输出 ${stage.stageId}`}
                 rows={2}
                 value={stage.outputs.join("\n")}
                 onChange={(e) => updateStageAt(index, { outputs: parseLines(e.target.value) })}
-                style={inputStyle}
+                className="ag-textarea"
               />
             </label>
           </div>
 
-          <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 12 }}>
-            <span>停止条件（必填，每行一条）</span>
+          <label className="ag-field">
+            <span className="ag-field__label">停止条件（必填，每行一条）</span>
             <textarea
               aria-label={`停止条件 ${stage.stageId}`}
               rows={2}
@@ -275,21 +250,26 @@ export function WorkflowStageBuilder(props: WorkflowStageBuilderProps): ReactEle
                   ),
                 })
               }
-              style={inputStyle}
+              className="ag-textarea"
             />
           </label>
 
-          <label style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12 }}>
-            <input
-              type="checkbox"
-              aria-label={`需要人工确认 ${stage.stageId}`}
-              checked={stage.requiresHumanConfirmation}
-              onChange={(e) =>
-                updateStageAt(index, { requiresHumanConfirmation: e.target.checked })
-              }
-            />
-            <span>该阶段结束后必须暂停并获得人工确认门禁（Human Confirmation Gate）</span>
-          </label>
+          <div className="ag-row-between">
+            <label className="ag-checkbox-label">
+              <input
+                type="checkbox"
+                aria-label={`需要人工确认 ${stage.stageId}`}
+                checked={stage.requiresHumanConfirmation}
+                onChange={(e) =>
+                  updateStageAt(index, { requiresHumanConfirmation: e.target.checked })
+                }
+              />
+              <span>该阶段结束后必须暂停并获得人工确认门禁（Human Confirmation Gate）</span>
+            </label>
+            <StatusBadge tone={stage.requiresHumanConfirmation ? "warning" : "neutral"}>
+              {stage.requiresHumanConfirmation ? "人工确认门禁开启" : "自动衔接下一阶段"}
+            </StatusBadge>
+          </div>
         </article>
       ))}
     </section>

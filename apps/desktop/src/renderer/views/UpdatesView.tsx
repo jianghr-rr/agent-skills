@@ -8,6 +8,7 @@ import type {
 } from "@skill-studio/shared";
 import { type ReactElement, useCallback, useEffect, useRef, useState } from "react";
 import { type AssetDiffViewData, FileDiffViewer } from "../components/FileDiffViewer";
+import { type SemanticBadgeTone, StatusBadge, StudioIcon } from "../components/StudioIcons";
 
 interface UpdateCenterItem {
   readonly assetId: AssetId;
@@ -121,12 +122,21 @@ const POLICY_LABELS: Readonly<Record<UpdatePolicy, string>> = {
   paused: "暂停 (停止自动检查 + 排除批量 + 手动检查后单更)",
 };
 
-function formatCheckStatusLabel(item: UpdateCenterItem): string {
+function formatCheckStatusInfo(item: UpdateCenterItem): {
+  label: string;
+  tone: SemanticBadgeTone;
+} {
   if (item.status === "check-failed") {
-    return `检查失败（上游不可达或限流 [${item.errorCategory ?? "ERROR"}]，非已是最新）`;
+    return {
+      label: `检查失败（上游不可达或限流 [${item.errorCategory ?? "ERROR"}]，非已是最新）`,
+      tone: "danger",
+    };
   }
   if (item.status === "local-modified" || item.localModified) {
-    return "本地修改保护（检测到未授权修改，已自动暂停覆盖）";
+    return {
+      label: "本地修改保护（检测到未授权修改，已自动暂停覆盖）",
+      tone: "warning",
+    };
   }
   if (item.status === "update-available") {
     if (
@@ -134,11 +144,11 @@ function formatCheckStatusLabel(item: UpdateCenterItem): string {
       item.skippedTreeSha256 &&
       item.candidateTreeSha256 === item.skippedTreeSha256
     ) {
-      return "有可用更新（已标记跳过此候选版本）";
+      return { label: "有可用更新（已标记跳过此候选版本）", tone: "neutral" };
     }
-    return "有可用更新";
+    return { label: "有可用更新", tone: "primary" };
   }
-  return "已是最新";
+  return { label: "已是最新", tone: "success" };
 }
 
 export interface UpdatesViewProps {
@@ -421,15 +431,8 @@ export function UpdatesView(props: UpdatesViewProps): ReactElement {
 
   if (!activeLibrary) {
     return (
-      <div
-        style={{
-          backgroundColor: "#ffffff",
-          border: "1px solid #e2e8f0",
-          borderRadius: 10,
-          padding: 20,
-        }}
-      >
-        <p style={{ margin: 0, color: "#475569" }}>
+      <div className="ag-card">
+        <p className="ag-secondary" style={{ margin: 0 }}>
           尚未激活本地个人资产库，请先在“概览”页创建或关联资产库后再管理版本更新与回退。
         </p>
       </div>
@@ -437,174 +440,99 @@ export function UpdatesView(props: UpdatesViewProps): ReactElement {
   }
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 18 }}>
+    <div className="ag-stack">
       {errorMessage ? (
-        <div
-          role="alert"
-          style={{
-            padding: "10px 14px",
-            borderRadius: 8,
-            backgroundColor: "#fef2f2",
-            border: "1px solid #fecaca",
-            color: "#b91c1c",
-          }}
-        >
-          {errorMessage}
+        <div role="alert" className="ag-banner ag-banner--danger">
+          <span>{errorMessage}</span>
         </div>
       ) : null}
 
       {statusMessage ? (
-        <output
-          style={{
-            display: "block",
-            padding: "10px 14px",
-            borderRadius: 8,
-            backgroundColor: "#f0fdf4",
-            border: "1px solid #bbf7d0",
-            color: "#15803d",
-          }}
-        >
-          {statusMessage}
-        </output>
+        <output className="ag-banner ag-banner--success">{statusMessage}</output>
       ) : null}
 
-      {/* Top Controls: Global Policy + Check Updates + Batch Upgrade */}
-      <section
-        aria-label="更新策略与检查工具栏"
-        style={{
-          backgroundColor: "#ffffff",
-          border: "1px solid #e2e8f0",
-          borderRadius: 10,
-          padding: 18,
-          display: "flex",
-          justifyContent: "space-between",
-          alignItems: "center",
-          flexWrap: "wrap",
-          gap: 12,
-        }}
-      >
-        <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13 }}>
-          <span style={{ fontWeight: 600 }}>全局默认更新策略:</span>
-          <select
-            aria-label="全局默认更新策略"
-            value={globalPolicy}
-            onChange={(e) =>
-              void handlePolicyChange("global", e.target.value as ConcreteUpdatePolicy)
-            }
-            style={{
-              padding: "7px 10px",
-              borderRadius: 6,
-              border: "1px solid #cbd5e1",
-              backgroundColor: "#ffffff",
-            }}
-          >
-            <option value="standard">标准 (standard)</option>
-            <option value="cautious">谨慎 (cautious)</option>
-            <option value="locked">锁定 (locked)</option>
-            <option value="paused">暂停 (paused)</option>
-          </select>
-        </label>
+      <section aria-label="更新策略与检查工具栏" className="ag-card">
+        <div className="ag-row-between">
+          <label className="ag-row">
+            <span className="ag-field__label" style={{ fontWeight: 600 }}>
+              全局默认更新策略:
+            </span>
+            <select
+              aria-label="全局默认更新策略"
+              value={globalPolicy}
+              onChange={(e) =>
+                void handlePolicyChange("global", e.target.value as ConcreteUpdatePolicy)
+              }
+              className="ag-select"
+            >
+              <option value="standard">标准 (standard)</option>
+              <option value="cautious">谨慎 (cautious)</option>
+              <option value="locked">锁定 (locked)</option>
+              <option value="paused">暂停 (paused)</option>
+            </select>
+          </label>
 
-        <div style={{ display: "flex", gap: 8 }}>
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => void handleRunLiveCheck()}
-            style={{
-              padding: "8px 14px",
-              borderRadius: 6,
-              border: "1px solid #1d4ed8",
-              backgroundColor: "#eff6ff",
-              color: "#1d4ed8",
-              fontWeight: 600,
-              cursor: "pointer",
-              fontSize: 13,
-            }}
-          >
-            立即检查更新
-          </button>
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => void handleOpenBatchPlan()}
-            style={{
-              padding: "8px 16px",
-              borderRadius: 6,
-              border: "none",
-              backgroundColor: "#1d4ed8",
-              color: "#ffffff",
-              fontWeight: 600,
-              cursor: "pointer",
-              fontSize: 13,
-            }}
-          >
-            预览批量更新...
-          </button>
+          <div className="ag-row">
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => void handleRunLiveCheck()}
+              className="ag-btn ag-btn--soft"
+            >
+              <StudioIcon name="refresh" size={13} />
+              <span>立即检查更新</span>
+            </button>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => void handleOpenBatchPlan()}
+              className="ag-btn ag-btn--primary"
+            >
+              预览批量更新...
+            </button>
+          </div>
         </div>
       </section>
 
-      {/* File-level Diff Viewer */}
       {activeDiff ? <FileDiffViewer diff={activeDiff} onClose={() => setActiveDiff(null)} /> : null}
 
-      {/* Batch Update Execution Summary Panel */}
       {lastBatchResult ? (
-        <section
-          aria-label="批量更新执行结果汇总"
-          style={{
-            backgroundColor: "#ffffff",
-            border: "1px solid #cbd5e1",
-            borderRadius: 10,
-            padding: 18,
-            display: "flex",
-            flexDirection: "column",
-            gap: 10,
-          }}
-        >
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-            <h3 style={{ margin: 0, fontSize: 16 }}>更新执行分类结果汇总</h3>
+        <section aria-label="批量更新执行结果汇总" className="ag-card">
+          <div className="ag-row-between">
+            <h3 className="ag-section-title">更新执行分类结果汇总</h3>
             <button
               type="button"
               onClick={() => setLastBatchResult(null)}
-              style={{
-                padding: "4px 10px",
-                borderRadius: 6,
-                border: "1px solid #cbd5e1",
-                backgroundColor: "#ffffff",
-                cursor: "pointer",
-                fontSize: 12,
-              }}
+              className="ag-btn ag-btn--sm"
             >
               收起汇总
             </button>
           </div>
 
-          <div
-            style={{
-              display: "grid",
-              gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))",
-              gap: 10,
-              fontSize: 13,
-            }}
-          >
-            <div style={{ padding: 10, borderRadius: 8, backgroundColor: "#f0fdf4" }}>
+          <div className="ag-metric-grid">
+            <div className="ag-banner ag-banner--success ag-banner--stack">
               <strong>成功升级（{lastBatchResult.succeeded.length} 项）</strong>
-              <div>{lastBatchResult.succeeded.map((s) => s.skillName).join(", ") || "无"}</div>
+              <div className="ag-mono" style={{ fontSize: 12 }}>
+                {lastBatchResult.succeeded.map((s) => s.skillName).join(", ") || "无"}
+              </div>
             </div>
-            <div style={{ padding: 10, borderRadius: 8, backgroundColor: "#f8fafc" }}>
+            <div className="ag-banner ag-banner--neutral ag-banner--stack">
               <strong>策略或版本跳过（{lastBatchResult.skipped.length} 项）</strong>
-              <div>{lastBatchResult.skipped.map((s) => s.skillName).join(", ") || "无"}</div>
+              <div className="ag-mono" style={{ fontSize: 12 }}>
+                {lastBatchResult.skipped.map((s) => s.skillName).join(", ") || "无"}
+              </div>
             </div>
-            <div style={{ padding: 10, borderRadius: 8, backgroundColor: "#fffbeb" }}>
+            <div className="ag-banner ag-banner--warning ag-banner--stack">
               <strong>
                 需人工处理 / 本地修改保护暂停（{lastBatchResult.needsManualReview.length} 项）
               </strong>
-              <div>
+              <div className="ag-mono" style={{ fontSize: 12 }}>
                 {lastBatchResult.needsManualReview.map((m) => m.skillName).join(", ") || "无"}
               </div>
             </div>
-            <div style={{ padding: 10, borderRadius: 8, backgroundColor: "#fef2f2" }}>
+            <div className="ag-banner ag-banner--danger ag-banner--stack">
               <strong>更新失败 · 已保留原有可用版本（{lastBatchResult.failed.length} 项）</strong>
-              <div>
+              <div className="ag-mono" style={{ fontSize: 12 }}>
                 {lastBatchResult.failed
                   .map((f) => `${f.skillName} (${f.errorCategory})`)
                   .join(", ") || "无"}
@@ -613,95 +541,72 @@ export function UpdatesView(props: UpdatesViewProps): ReactElement {
           </div>
 
           {lastBatchResult.affectedWorkflows.length > 0 ? (
-            <div style={{ fontSize: 12, color: "#1e40af" }}>
-              受影响组合工作流提醒（工作流自身源码未作改动）：
-              {lastBatchResult.affectedWorkflows
-                .map((wf) => `${wf.workflowSkillName} (${wf.relationDepth})`)
-                .join("、")}
+            <div className="ag-banner ag-banner--info">
+              <span>
+                受影响组合工作流提醒（工作流自身源码未作改动）：
+                <span className="ag-mono">
+                  {lastBatchResult.affectedWorkflows
+                    .map((wf) => `${wf.workflowSkillName} (${wf.relationDepth})`)
+                    .join("、")}
+                </span>
+              </span>
             </div>
           ) : null}
         </section>
       ) : null}
 
-      {/* Managed External Assets Update Table */}
-      <section
-        aria-label="更新中心资产列表"
-        style={{
-          backgroundColor: "#ffffff",
-          border: "1px solid #e2e8f0",
-          borderRadius: 10,
-          padding: 18,
-          display: "flex",
-          flexDirection: "column",
-          gap: 12,
-        }}
-      >
-        <h2 style={{ margin: 0, fontSize: 16 }}>第三方受管资产更新状态（共 {items.length} 项）</h2>
+      <section aria-label="更新中心资产列表" className="ag-card">
+        <h2 className="ag-section-title">第三方受管资产更新状态（共 {items.length} 项）</h2>
 
         {items.length === 0 ? (
-          <p style={{ margin: 0, fontSize: 13, color: "#64748b" }}>
+          <p className="ag-muted" style={{ margin: 0 }}>
             当前资产库暂无第三方受管收藏资产。
           </p>
         ) : (
-          <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+          <div className="ag-stack-sm">
             {items.map((item) => {
               const isSkippedCandidate = Boolean(
                 item.candidateTreeSha256 && item.skippedTreeSha256 === item.candidateTreeSha256,
               );
+              const statusInfo = formatCheckStatusInfo(item);
               return (
                 <article
                   key={item.assetId}
                   aria-label={`更新资产卡片 ${item.skillName}`}
-                  style={{
-                    border: "1px solid #e2e8f0",
-                    borderRadius: 8,
-                    padding: 14,
-                    display: "flex",
-                    flexDirection: "column",
-                    gap: 8,
-                  }}
+                  className="ag-subcard"
                 >
-                  <div
-                    style={{
-                      display: "flex",
-                      justifyContent: "space-between",
-                      alignItems: "center",
-                      flexWrap: "wrap",
-                      gap: 8,
-                    }}
-                  >
+                  <div className="ag-row-between">
                     <div>
-                      <strong style={{ fontSize: 15 }}>
-                        {item.zhName ? `${item.zhName} (${item.skillName})` : item.skillName}
-                      </strong>
-                      <div style={{ fontSize: 12, color: "#475569", marginTop: 2 }}>
-                        状态：{formatCheckStatusLabel(item)} · 当前版本:{" "}
-                        {item.currentTreeSha256.slice(0, 12)}
-                        {item.candidateTreeSha256
-                          ? ` → 候选版本: ${item.candidateTreeSha256.slice(0, 12)}`
-                          : ""}
+                      <div className="ag-row">
+                        <strong style={{ fontSize: 14 }}>
+                          {item.zhName ? `${item.zhName} (${item.skillName})` : item.skillName}
+                        </strong>
+                        <StatusBadge tone={statusInfo.tone}>状态：{statusInfo.label}</StatusBadge>
+                      </div>
+                      <div className="ag-muted" style={{ marginTop: 4 }}>
+                        当前版本: <code>{item.currentTreeSha256.slice(0, 12)}</code>
+                        {item.candidateTreeSha256 ? (
+                          <>
+                            {" → "}候选版本: <code>{item.candidateTreeSha256.slice(0, 12)}</code>
+                          </>
+                        ) : null}
                       </div>
                       {item.status === "check-failed" && item.errorMessage ? (
-                        <div style={{ fontSize: 12, color: "#b91c1c", marginTop: 2 }}>
+                        <div style={{ fontSize: 12, color: "var(--ag-error)", marginTop: 3 }}>
                           错误原因: {item.errorMessage}
                         </div>
                       ) : null}
                     </div>
 
-                    <label style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12 }}>
-                      <span>单项策略:</span>
+                    <label className="ag-row">
+                      <span className="ag-muted">单项策略:</span>
                       <select
                         aria-label={`更新策略 ${item.skillName}`}
                         value={item.configuredPolicy}
                         onChange={(e) =>
                           void handlePolicyChange(item.assetId, e.target.value as UpdatePolicy)
                         }
-                        style={{
-                          padding: "5px 8px",
-                          borderRadius: 6,
-                          border: "1px solid #cbd5e1",
-                          backgroundColor: "#ffffff",
-                        }}
+                        className="ag-select"
                       >
                         <option value="inherit">继承全局 ({globalPolicy})</option>
                         <option value="standard">标准 (standard)</option>
@@ -712,19 +617,12 @@ export function UpdatesView(props: UpdatesViewProps): ReactElement {
                     </label>
                   </div>
 
-                  <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                  <div className="ag-row" style={{ paddingTop: 2 }}>
                     <button
                       type="button"
                       disabled={busy}
                       onClick={() => void handleRunLiveCheck([item.assetId])}
-                      style={{
-                        padding: "5px 10px",
-                        borderRadius: 6,
-                        border: "1px solid #cbd5e1",
-                        backgroundColor: "#ffffff",
-                        cursor: "pointer",
-                        fontSize: 12,
-                      }}
+                      className="ag-btn ag-btn--sm"
                     >
                       单独检查
                     </button>
@@ -733,14 +631,7 @@ export function UpdatesView(props: UpdatesViewProps): ReactElement {
                       type="button"
                       disabled={busy}
                       onClick={() => void handleViewDiff(item.assetId)}
-                      style={{
-                        padding: "5px 10px",
-                        borderRadius: 6,
-                        border: "1px solid #cbd5e1",
-                        backgroundColor: "#ffffff",
-                        cursor: "pointer",
-                        fontSize: 12,
-                      }}
+                      className="ag-btn ag-btn--sm"
                     >
                       查看文件差异
                     </button>
@@ -751,16 +642,7 @@ export function UpdatesView(props: UpdatesViewProps): ReactElement {
                           type="button"
                           disabled={busy}
                           onClick={() => void handleSingleUpgrade(item.assetId)}
-                          style={{
-                            padding: "5px 12px",
-                            borderRadius: 6,
-                            border: "none",
-                            backgroundColor: "#1d4ed8",
-                            color: "#ffffff",
-                            fontWeight: 600,
-                            cursor: "pointer",
-                            fontSize: 12,
-                          }}
+                          className="ag-btn ag-btn--primary ag-btn--sm"
                         >
                           单独升级
                         </button>
@@ -768,14 +650,7 @@ export function UpdatesView(props: UpdatesViewProps): ReactElement {
                           type="button"
                           disabled={busy}
                           onClick={() => void handleSkipToggle(item)}
-                          style={{
-                            padding: "5px 10px",
-                            borderRadius: 6,
-                            border: "1px solid #cbd5e1",
-                            backgroundColor: "#f8fafc",
-                            cursor: "pointer",
-                            fontSize: 12,
-                          }}
+                          className="ag-btn ag-btn--sm"
                         >
                           {isSkippedCandidate ? "取消跳过版本" : "跳过此版本"}
                         </button>
@@ -783,14 +658,7 @@ export function UpdatesView(props: UpdatesViewProps): ReactElement {
                           type="button"
                           disabled={busy}
                           onClick={() => void handleSnooze24h(item.assetId, item.skillName)}
-                          style={{
-                            padding: "5px 10px",
-                            borderRadius: 6,
-                            border: "1px solid #cbd5e1",
-                            backgroundColor: "#f8fafc",
-                            cursor: "pointer",
-                            fontSize: 12,
-                          }}
+                          className="ag-btn ag-btn--sm"
                         >
                           稍后处理
                         </button>
@@ -801,14 +669,7 @@ export function UpdatesView(props: UpdatesViewProps): ReactElement {
                       type="button"
                       disabled={busy}
                       onClick={() => void handleOpenRollbackDrawer(item.assetId)}
-                      style={{
-                        padding: "5px 10px",
-                        borderRadius: 6,
-                        border: "1px solid #cbd5e1",
-                        backgroundColor: "#ffffff",
-                        cursor: "pointer",
-                        fontSize: 12,
-                      }}
+                      className="ag-btn ag-btn--sm"
                     >
                       历史版本回退...
                     </button>
@@ -820,106 +681,65 @@ export function UpdatesView(props: UpdatesViewProps): ReactElement {
         )}
       </section>
 
-      {/* Batch Update Confirmation Modal */}
       {batchPlan ? (
         <div
           role="dialog"
           aria-modal="true"
           aria-label="批量更新确认预览"
-          style={{
-            position: "fixed",
-            inset: 0,
-            backgroundColor: "rgba(15, 23, 42, 0.45)",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            padding: 20,
-            zIndex: 50,
-          }}
+          className="ag-modal-backdrop"
         >
-          <div
-            style={{
-              backgroundColor: "#ffffff",
-              borderRadius: 10,
-              padding: 22,
-              maxWidth: 640,
-              width: "100%",
-              display: "flex",
-              flexDirection: "column",
-              gap: 12,
-            }}
-          >
-            <h3 style={{ margin: 0, fontSize: 17 }}>
+          <div className="ag-modal">
+            <h3 className="ag-modal__title">
               批量安全更新预览（符合策略可更新 {batchPlan.eligibleItems.length} 项）
             </h3>
 
             {batchPlan.eligibleItems.length > 0 ? (
-              <div style={{ fontSize: 13 }}>
+              <div className="ag-subcard">
                 <strong>本次将升级的受管资产（保持原启用范围与个人中文备注）：</strong>
-                <ul style={{ margin: "6px 0 0", paddingLeft: 18 }}>
+                <ul style={{ margin: "4px 0 0", paddingLeft: 18 }}>
                   {batchPlan.eligibleItems.map((i) => (
                     <li key={i.assetId}>
-                      {i.skillName}: {i.currentTreeSha256.slice(0, 12)} →{" "}
-                      {i.candidateTreeSha256.slice(0, 12)}（关联启用位置{" "}
+                      <code>{i.skillName}</code>: <code>{i.currentTreeSha256.slice(0, 12)}</code> →{" "}
+                      <code>{i.candidateTreeSha256.slice(0, 12)}</code>（关联启用位置{" "}
                       {i.affectedEnablementPaths.length} 处）
                     </li>
                   ))}
                 </ul>
               </div>
             ) : (
-              <p style={{ margin: 0, fontSize: 13, color: "#64748b" }}>
+              <p className="ag-muted" style={{ margin: 0 }}>
                 当前没有符合批量更新策略的待升级资产。
               </p>
             )}
 
             {batchPlan.needsManualReviewItems.length > 0 ? (
-              <div
-                style={{
-                  padding: 10,
-                  borderRadius: 8,
-                  backgroundColor: "#fffbeb",
-                  border: "1px solid #fde68a",
-                  color: "#92400e",
-                  fontSize: 12,
-                }}
-              >
-                <strong>
-                  本地修改保护自动暂停（{batchPlan.needsManualReviewItems.length} 项）：
-                </strong>
-                {batchPlan.needsManualReviewItems.map((m) => m.skillName).join("、")}
+              <div className="ag-banner ag-banner--warning">
+                <span>
+                  <strong>
+                    本地修改保护自动暂停（{batchPlan.needsManualReviewItems.length} 项）：
+                  </strong>
+                  {batchPlan.needsManualReviewItems.map((m) => m.skillName).join("、")}
+                </span>
               </div>
             ) : null}
 
             {batchPlan.affectedWorkflows.length > 0 ? (
-              <div
-                style={{
-                  padding: 10,
-                  borderRadius: 8,
-                  backgroundColor: "#eff6ff",
-                  border: "1px solid #bfdbfe",
-                  color: "#1e40af",
-                  fontSize: 12,
-                }}
-              >
-                <strong>受影响组合工作流：</strong>
-                {batchPlan.affectedWorkflows
-                  .map((wf) => `${wf.workflowSkillName} (${wf.relationDepth})`)
-                  .join("、")}
+              <div className="ag-banner ag-banner--info">
+                <span>
+                  <strong>受影响组合工作流：</strong>
+                  {batchPlan.affectedWorkflows
+                    .map((wf) => `${wf.workflowSkillName} (${wf.relationDepth})`)
+                    .join("、")}
+                </span>
               </div>
             ) : null}
 
-            <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
+            <div className="ag-modal__footer">
               <button
                 type="button"
                 disabled={busy}
                 onClick={() => setBatchPlan(null)}
-                style={{
-                  padding: "7px 14px",
-                  borderRadius: 6,
-                  border: "1px solid #cbd5e1",
-                  backgroundColor: "#ffffff",
-                  cursor: "pointer",
-                }}
+                className="ag-btn"
               >
                 取消
               </button>
@@ -927,15 +747,7 @@ export function UpdatesView(props: UpdatesViewProps): ReactElement {
                 type="button"
                 disabled={busy}
                 onClick={() => void handleConfirmBatchExecute()}
-                style={{
-                  padding: "7px 16px",
-                  borderRadius: 6,
-                  border: "none",
-                  backgroundColor: "#1d4ed8",
-                  color: "#ffffff",
-                  fontWeight: 600,
-                  cursor: "pointer",
-                }}
+                className="ag-btn ag-btn--primary"
               >
                 确认执行批量更新
               </button>
@@ -944,105 +756,62 @@ export function UpdatesView(props: UpdatesViewProps): ReactElement {
         </div>
       ) : null}
 
-      {/* Historical Revision Rollback Drawer */}
       {rollbackHistory ? (
         <div
           role="dialog"
           aria-modal="true"
           aria-label="历史版本回退抽屉"
-          style={{
-            position: "fixed",
-            inset: 0,
-            backgroundColor: "rgba(15, 23, 42, 0.45)",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            padding: 20,
-            zIndex: 50,
-          }}
+          className="ag-modal-backdrop"
         >
-          <div
-            style={{
-              backgroundColor: "#ffffff",
-              borderRadius: 10,
-              padding: 22,
-              maxWidth: 600,
-              width: "100%",
-              display: "flex",
-              flexDirection: "column",
-              gap: 12,
-            }}
-          >
-            <h3 style={{ margin: 0, fontSize: 17 }}>
-              单资产历史版本回退：{rollbackHistory.skillName}
-            </h3>
-            <div style={{ fontSize: 12, color: "#64748b" }}>
-              仅精确切换该资产的版本指针，其余资产保持不变；若历史恢复材料损坏则自动拒绝执行。
+          <div className="ag-modal">
+            <div>
+              <h3 className="ag-modal__title">
+                单资产历史版本回退：<code>{rollbackHistory.skillName}</code>
+              </h3>
+              <p className="ag-section-subtitle">
+                仅精确切换该资产的版本指针，其余资产保持不变；若历史恢复材料损坏则自动拒绝执行。
+              </p>
             </div>
 
-            <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-              {rollbackHistory.entries.map((entry) => (
-                <div
-                  key={entry.revisionId}
-                  style={{
-                    border: "1px solid #e2e8f0",
-                    borderRadius: 8,
-                    padding: "10px 12px",
-                    display: "flex",
-                    justifyContent: "space-between",
-                    alignItems: "center",
-                    gap: 10,
-                    fontSize: 13,
-                  }}
-                >
-                  <div>
-                    <strong>{entry.label}</strong>
-                    <div style={{ fontSize: 12, color: "#64748b", marginTop: 2 }}>
-                      完整性校验:{" "}
-                      {entry.materialAvailable && entry.integrityValid
-                        ? "校验正常"
-                        : "恢复材料损坏或缺失"}
+            <div className="ag-stack-sm">
+              {rollbackHistory.entries.map((entry) => {
+                const integrityOk = entry.materialAvailable && entry.integrityValid;
+                return (
+                  <div key={entry.revisionId} className="ag-subcard">
+                    <div className="ag-row-between">
+                      <div>
+                        <strong className="ag-mono">{entry.label}</strong>
+                        <div className="ag-row" style={{ marginTop: 4 }}>
+                          <span className="ag-muted">完整性校验:</span>
+                          <StatusBadge tone={integrityOk ? "success" : "danger"}>
+                            {integrityOk ? "校验正常" : "恢复材料损坏或缺失"}
+                          </StatusBadge>
+                        </div>
+                      </div>
+                      {!entry.isCurrent ? (
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => void handleExecuteRollback(entry)}
+                          className="ag-btn ag-btn--primary ag-btn--sm"
+                        >
+                          回退至此版本
+                        </button>
+                      ) : (
+                        <StatusBadge tone="success">当前生效中</StatusBadge>
+                      )}
                     </div>
                   </div>
-                  {!entry.isCurrent ? (
-                    <button
-                      type="button"
-                      disabled={busy}
-                      onClick={() => void handleExecuteRollback(entry)}
-                      style={{
-                        padding: "6px 12px",
-                        borderRadius: 6,
-                        border: "none",
-                        backgroundColor: "#1d4ed8",
-                        color: "#ffffff",
-                        fontWeight: 600,
-                        cursor: "pointer",
-                        fontSize: 12,
-                      }}
-                    >
-                      回退至此版本
-                    </button>
-                  ) : (
-                    <span style={{ fontSize: 12, color: "#15803d", fontWeight: 600 }}>
-                      当前生效中
-                    </span>
-                  )}
-                </div>
-              ))}
+                );
+              })}
             </div>
 
-            <div style={{ display: "flex", justifyContent: "flex-end" }}>
+            <div className="ag-modal__footer">
               <button
                 type="button"
                 disabled={busy}
                 onClick={() => setRollbackHistory(null)}
-                style={{
-                  padding: "7px 14px",
-                  borderRadius: 6,
-                  border: "1px solid #cbd5e1",
-                  backgroundColor: "#ffffff",
-                  cursor: "pointer",
-                }}
+                className="ag-btn"
               >
                 关闭
               </button>

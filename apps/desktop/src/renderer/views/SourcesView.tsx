@@ -7,6 +7,7 @@ import type {
   SourceType,
 } from "@skill-studio/shared";
 import { type FormEvent, type ReactElement, useCallback, useEffect, useRef, useState } from "react";
+import { StatusBadge, StudioIcon } from "../components/StudioIcons";
 
 interface DiscoveredSourceSkillItem {
   readonly skillName: string;
@@ -93,7 +94,6 @@ export function SourcesView(props: SourcesViewProps): ReactElement {
   const [sources, setSources] = useState<SourceRecord[]>([]);
   const [discoveries, setDiscoveries] = useState<SourceDiscoveryItem[]>([]);
 
-  // Active source candidate list for selective checkbox collection
   const [activeCandidateLocator, setActiveCandidateLocator] = useState<string | null>(null);
   const [candidateSkills, setCandidateSkills] = useState<DiscoveredSourceSkillItem[]>([]);
   const [selectedSubPaths, setSelectedSubPaths] = useState<string[]>([]);
@@ -358,15 +358,8 @@ export function SourcesView(props: SourcesViewProps): ReactElement {
 
   if (!activeLibrary) {
     return (
-      <div
-        style={{
-          backgroundColor: "#ffffff",
-          border: "1px solid #e2e8f0",
-          borderRadius: 10,
-          padding: 20,
-        }}
-      >
-        <p style={{ margin: 0, color: "#475569" }}>
+      <div className="ag-card">
+        <p className="ag-secondary" style={{ margin: 0 }}>
           尚未激活本地个人资产库，请先在“概览”页创建或关联资产库后再管理来源与收藏。
         </p>
       </div>
@@ -382,83 +375,39 @@ export function SourcesView(props: SourcesViewProps): ReactElement {
   }
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 18 }}>
+    <div className="ag-stack">
       {errorMessage ? (
-        <div
-          role="alert"
-          style={{
-            padding: "10px 14px",
-            borderRadius: 8,
-            backgroundColor: "#fef2f2",
-            border: "1px solid #fecaca",
-            color: "#b91c1c",
-          }}
-        >
-          {errorMessage}
+        <div role="alert" className="ag-banner ag-banner--danger">
+          <span>{errorMessage}</span>
         </div>
       ) : null}
 
       {statusMessage ? (
-        <output
-          style={{
-            display: "block",
-            padding: "10px 14px",
-            borderRadius: 8,
-            backgroundColor: "#f0fdf4",
-            border: "1px solid #bbf7d0",
-            color: "#15803d",
-          }}
-        >
-          {statusMessage}
-        </output>
+        <output className="ag-banner ag-banner--success">{statusMessage}</output>
       ) : null}
 
-      {/* Add & Inspect Source */}
-      <section
-        aria-label="添加与识别来源"
-        style={{
-          backgroundColor: "#ffffff",
-          border: "1px solid #e2e8f0",
-          borderRadius: 10,
-          padding: 18,
-        }}
-      >
-        <h2 style={{ margin: "0 0 8px", fontSize: 17 }}>添加 GitHub 仓库或本地目录来源</h2>
-        <p style={{ margin: "0 0 14px", fontSize: 13, color: "#64748b" }}>
-          关注、收藏与宿主启用三步解耦：添加来源绝不自动导入全部 Skill，也不写入任何宿主目录。
-        </p>
+      <section aria-label="添加与识别来源" className="ag-card">
+        <div>
+          <h2 className="ag-section-title">添加 GitHub 仓库或本地目录来源</h2>
+          <p className="ag-section-subtitle">
+            关注、收藏与宿主启用三步解耦：添加来源绝不自动导入全部 Skill，也不写入任何宿主目录。
+          </p>
+        </div>
 
-        <form
-          onSubmit={(e) => void handleAddSourceSubmit(e)}
-          style={{ display: "flex", flexDirection: "column", gap: 12 }}
-        >
-          <div style={{ display: "flex", gap: 8 }}>
+        <form onSubmit={(e) => void handleAddSourceSubmit(e)} className="ag-stack-sm">
+          <div className="ag-row">
             <input
               aria-label="来源地址"
               type="text"
               value={locatorInput}
               onChange={(e) => setLocatorInput(e.target.value)}
               placeholder="https://github.com/owner/repo 或 /path/to/local-skills"
-              style={{
-                flex: 1,
-                padding: "8px 10px",
-                borderRadius: 6,
-                border: "1px solid #cbd5e1",
-                fontSize: 14,
-              }}
+              className="ag-input ag-mono"
+              style={{ flex: 1, minWidth: 260 }}
             />
-            <button
-              type="button"
-              onClick={() => void handlePickLocalDir()}
-              style={{
-                padding: "8px 12px",
-                borderRadius: 6,
-                border: "1px solid #cbd5e1",
-                backgroundColor: "#f8fafc",
-                cursor: "pointer",
-              }}
-            >
-              选择本地目录...
+            <button type="button" onClick={() => void handlePickLocalDir()} className="ag-btn">
+              <StudioIcon name="folder" size={14} />
+              <span>选择本地目录...</span>
             </button>
             <input
               aria-label="分支或 Tag"
@@ -466,18 +415,13 @@ export function SourcesView(props: SourcesViewProps): ReactElement {
               value={defaultRefInput}
               onChange={(e) => setDefaultRefInput(e.target.value)}
               placeholder="分支/Tag（可选）"
-              style={{
-                width: 150,
-                padding: "8px 10px",
-                borderRadius: 6,
-                border: "1px solid #cbd5e1",
-                fontSize: 13,
-              }}
+              className="ag-input ag-mono"
+              style={{ width: 150 }}
             />
           </div>
 
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-            <label style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 13 }}>
+          <div className="ag-row-between">
+            <label className="ag-checkbox-label">
               <input
                 type="checkbox"
                 checked={followChecked}
@@ -486,36 +430,16 @@ export function SourcesView(props: SourcesViewProps): ReactElement {
               <span>关注该来源（后续新增未收藏 Skill 进入新发现列表）</span>
             </label>
 
-            <div style={{ display: "flex", gap: 8 }}>
+            <div className="ag-row">
               <button
                 type="button"
                 disabled={busy}
                 onClick={() => void handleInspectOnly()}
-                style={{
-                  padding: "8px 14px",
-                  borderRadius: 6,
-                  border: "1px solid #cbd5e1",
-                  backgroundColor: "#ffffff",
-                  cursor: "pointer",
-                  fontSize: 13,
-                }}
+                className="ag-btn"
               >
                 仅识别可用 Skill
               </button>
-              <button
-                type="submit"
-                disabled={busy}
-                style={{
-                  padding: "8px 16px",
-                  borderRadius: 6,
-                  border: "none",
-                  backgroundColor: "#1d4ed8",
-                  color: "#ffffff",
-                  fontWeight: 600,
-                  cursor: "pointer",
-                  fontSize: 13,
-                }}
-              >
+              <button type="submit" disabled={busy} className="ag-btn ag-btn--primary">
                 登记来源
               </button>
             </div>
@@ -523,45 +447,24 @@ export function SourcesView(props: SourcesViewProps): ReactElement {
         </form>
       </section>
 
-      {/* Selective Checkbox Collection Panel */}
       {activeCandidateLocator && candidateSkills.length > 0 ? (
-        <section
-          aria-label="按需勾选收藏面板"
-          style={{
-            backgroundColor: "#ffffff",
-            border: "1px solid #bfdbfe",
-            borderRadius: 10,
-            padding: 18,
-            display: "flex",
-            flexDirection: "column",
-            gap: 12,
-          }}
-        >
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+        <section aria-label="按需勾选收藏面板" className="ag-card ag-card--accent">
+          <div className="ag-section-header">
             <div>
-              <h2 style={{ margin: 0, fontSize: 16 }}>
-                按需勾选收藏（来源: {activeCandidateLocator}）
+              <h2 className="ag-section-title">
+                按需勾选收藏（来源: <code>{activeCandidateLocator}</code>）
               </h2>
-              <div style={{ fontSize: 12, color: "#64748b", marginTop: 2 }}>
+              <p className="ag-section-subtitle">
                 已勾选 {selectedSubPaths.length} / {candidateSkills.length}{" "}
                 项（同名资产将自动分配独立 assetId 并存）
-              </div>
+              </p>
             </div>
-            <div style={{ display: "flex", gap: 8 }}>
+            <div className="ag-row">
               <button
                 type="button"
                 disabled={busy || selectedSubPaths.length === 0}
                 onClick={() => void handleExecuteCollect(false)}
-                style={{
-                  padding: "8px 14px",
-                  borderRadius: 6,
-                  border: "none",
-                  backgroundColor: "#1d4ed8",
-                  color: "#ffffff",
-                  fontWeight: 600,
-                  cursor: "pointer",
-                  fontSize: 13,
-                }}
+                className="ag-btn ag-btn--primary"
               >
                 收藏所选 Skill
               </button>
@@ -569,23 +472,14 @@ export function SourcesView(props: SourcesViewProps): ReactElement {
                 type="button"
                 disabled={busy || selectedSubPaths.length === 0}
                 onClick={() => void handleExecuteCollect(true)}
-                style={{
-                  padding: "8px 14px",
-                  borderRadius: 6,
-                  border: "1px solid #1d4ed8",
-                  backgroundColor: "#eff6ff",
-                  color: "#1d4ed8",
-                  fontWeight: 600,
-                  cursor: "pointer",
-                  fontSize: 13,
-                }}
+                className="ag-btn ag-btn--soft"
               >
                 收藏并前往启用
               </button>
             </div>
           </div>
 
-          <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+          <div className="ag-stack-sm">
             {candidateSkills.map((skill) => {
               const checked = selectedSubPaths.includes(skill.skillSubPath);
               const hasDuplicateName = (candidateNameCounts.get(skill.skillName) ?? 0) > 1;
@@ -595,33 +489,23 @@ export function SourcesView(props: SourcesViewProps): ReactElement {
               return (
                 <label
                   key={`${skill.skillSubPath}:${skill.skillName}`}
-                  style={{
-                    display: "flex",
-                    alignItems: "flex-start",
-                    gap: 10,
-                    padding: "10px 12px",
-                    borderRadius: 8,
-                    border: checked ? "1px solid #1d4ed8" : "1px solid #e2e8f0",
-                    backgroundColor: checked ? "#eff6ff" : "#f8fafc",
-                    cursor: "pointer",
-                  }}
+                  className={`ag-subcard${checked ? " ag-subcard--selected" : ""}`}
+                  style={{ flexDirection: "row", alignItems: "flex-start", cursor: "pointer" }}
                 >
                   <input
                     type="checkbox"
                     aria-label={checkboxLabel}
                     checked={checked}
                     onChange={() => toggleSkillSelection(skill.skillSubPath)}
-                    style={{ marginTop: 3 }}
+                    style={{ marginTop: 3, accentColor: "var(--ag-primary)" }}
                   />
                   <div>
-                    <div style={{ fontWeight: 600, fontSize: 14 }}>
-                      {skill.skillName}{" "}
-                      <span style={{ fontWeight: 400, fontSize: 12, color: "#64748b" }}>
-                        ({skill.skillSubPath})
-                      </span>
+                    <div style={{ fontWeight: 600, fontSize: 13.5 }}>
+                      <span className="ag-mono">{skill.skillName}</span>{" "}
+                      <span className="ag-muted ag-mono">({skill.skillSubPath})</span>
                     </div>
                     {skill.description ? (
-                      <div style={{ fontSize: 12, color: "#475569", marginTop: 2 }}>
+                      <div className="ag-secondary" style={{ fontSize: 12.5, marginTop: 2 }}>
                         {skill.description}
                       </div>
                     ) : null}
@@ -633,94 +517,65 @@ export function SourcesView(props: SourcesViewProps): ReactElement {
         </section>
       ) : null}
 
-      {/* Registered Sources List */}
-      <section
-        aria-label="已登记来源列表"
-        style={{
-          backgroundColor: "#ffffff",
-          border: "1px solid #e2e8f0",
-          borderRadius: 10,
-          padding: 18,
-          display: "flex",
-          flexDirection: "column",
-          gap: 12,
-        }}
-      >
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-          <h2 style={{ margin: 0, fontSize: 16 }}>已登记来源（{sources.length}）</h2>
+      <section aria-label="已登记来源列表" className="ag-card">
+        <div className="ag-row-between">
+          <h2 className="ag-section-title">已登记来源（{sources.length}）</h2>
           <button
             type="button"
             disabled={busy}
             onClick={() => void handleRefreshDiscoveries()}
-            style={{
-              padding: "6px 12px",
-              borderRadius: 6,
-              border: "1px solid #cbd5e1",
-              backgroundColor: "#ffffff",
-              cursor: "pointer",
-              fontSize: 13,
-            }}
+            className="ag-btn ag-btn--sm"
           >
-            刷新关注发现
+            <StudioIcon name="refresh" size={13} />
+            <span>刷新关注发现</span>
           </button>
         </div>
 
         {sources.length === 0 ? (
-          <p style={{ margin: 0, fontSize: 13, color: "#64748b" }}>尚未登记任何外部或本地来源。</p>
+          <p className="ag-muted" style={{ margin: 0 }}>
+            尚未登记任何外部或本地来源。
+          </p>
         ) : (
-          <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+          <div className="ag-stack-sm">
             {sources.map((source) => (
-              <div
-                key={source.sourceId}
-                style={{
-                  border: "1px solid #e2e8f0",
-                  borderRadius: 8,
-                  padding: "10px 12px",
-                  display: "flex",
-                  justifyContent: "space-between",
-                  alignItems: "center",
-                  gap: 12,
-                }}
-              >
-                <div>
-                  <div style={{ fontWeight: 600, fontSize: 14 }}>{source.locator}</div>
-                  <div style={{ fontSize: 12, color: "#64748b", marginTop: 2 }}>
-                    类型: {source.type === "github" ? "GitHub 仓库" : "本地目录"} · 状态:{" "}
-                    {source.followed ? "关注中" : "已取消关注"}
-                    {source.defaultRef ? ` · 分支: ${source.defaultRef}` : ""}
+              <div key={source.sourceId} className="ag-subcard">
+                <div className="ag-row-between">
+                  <div>
+                    <div className="ag-mono ag-break-all" style={{ fontWeight: 600, fontSize: 13 }}>
+                      {source.locator}
+                    </div>
+                    <div className="ag-row" style={{ marginTop: 5 }}>
+                      <StatusBadge tone="neutral" dot={false}>
+                        {source.type === "github" ? "GitHub 仓库" : "本地目录"}
+                      </StatusBadge>
+                      <StatusBadge tone={source.followed ? "success" : "neutral"}>
+                        {source.followed ? "关注中" : "已取消关注"}
+                      </StatusBadge>
+                      {source.defaultRef ? (
+                        <StatusBadge tone="primary" dot={false} mono>
+                          分支: {source.defaultRef}
+                        </StatusBadge>
+                      ) : null}
+                    </div>
                   </div>
-                </div>
-                <div style={{ display: "flex", gap: 8 }}>
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => void handleInspectRegisteredSource(source)}
-                    style={{
-                      padding: "6px 10px",
-                      borderRadius: 6,
-                      border: "1px solid #cbd5e1",
-                      backgroundColor: "#ffffff",
-                      cursor: "pointer",
-                      fontSize: 12,
-                    }}
-                  >
-                    选择收藏项
-                  </button>
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => void handleToggleFollow(source)}
-                    style={{
-                      padding: "6px 10px",
-                      borderRadius: 6,
-                      border: "1px solid #cbd5e1",
-                      backgroundColor: "#f8fafc",
-                      cursor: "pointer",
-                      fontSize: 12,
-                    }}
-                  >
-                    {source.followed ? "取消关注" : "开启关注"}
-                  </button>
+                  <div className="ag-row">
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => void handleInspectRegisteredSource(source)}
+                      className="ag-btn ag-btn--sm"
+                    >
+                      选择收藏项
+                    </button>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => void handleToggleFollow(source)}
+                      className="ag-btn ag-btn--sm"
+                    >
+                      {source.followed ? "取消关注" : "开启关注"}
+                    </button>
+                  </div>
                 </div>
               </div>
             ))}
@@ -728,63 +583,37 @@ export function SourcesView(props: SourcesViewProps): ReactElement {
         )}
       </section>
 
-      {/* Followed Sources New Discoveries */}
-      <section
-        aria-label="关注来源新发现列表"
-        style={{
-          backgroundColor: "#ffffff",
-          border: "1px solid #e2e8f0",
-          borderRadius: 10,
-          padding: 18,
-          display: "flex",
-          flexDirection: "column",
-          gap: 10,
-        }}
-      >
-        <h2 style={{ margin: 0, fontSize: 16 }}>
-          已关注来源未收藏新发现（{discoveries.length} 项）
-        </h2>
+      <section aria-label="关注来源新发现列表" className="ag-card">
+        <h2 className="ag-section-title">已关注来源未收藏新发现（{discoveries.length} 项）</h2>
         {discoveries.length === 0 ? (
-          <p style={{ margin: 0, fontSize: 13, color: "#64748b" }}>
+          <p className="ag-muted" style={{ margin: 0 }}>
             当前已关注来源暂无尚未收藏的新增 Skill。
           </p>
         ) : (
-          <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+          <div className="ag-stack-sm">
             {discoveries.map((disc) => (
               <div
                 key={`${disc.sourceId}:${disc.skillSubPath}:${disc.skillName}`}
-                style={{
-                  border: "1px solid #e2e8f0",
-                  borderRadius: 8,
-                  padding: "10px 12px",
-                  display: "flex",
-                  justifyContent: "space-between",
-                  alignItems: "center",
-                  gap: 12,
-                }}
+                className="ag-subcard"
               >
-                <div>
-                  <div style={{ fontWeight: 600, fontSize: 14 }}>{disc.skillName}</div>
-                  <div style={{ fontSize: 12, color: "#64748b", marginTop: 2 }}>
-                    来源: {disc.sourceLocator} ({disc.skillSubPath})
+                <div className="ag-row-between">
+                  <div>
+                    <div className="ag-mono" style={{ fontWeight: 600, fontSize: 13.5 }}>
+                      {disc.skillName}
+                    </div>
+                    <div className="ag-muted ag-mono" style={{ marginTop: 2 }}>
+                      来源: {disc.sourceLocator} ({disc.skillSubPath})
+                    </div>
                   </div>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => void handleCollectSingleDiscovery(disc)}
+                    className="ag-btn ag-btn--primary ag-btn--sm"
+                  >
+                    收藏此项
+                  </button>
                 </div>
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => void handleCollectSingleDiscovery(disc)}
-                  style={{
-                    padding: "6px 12px",
-                    borderRadius: 6,
-                    border: "none",
-                    backgroundColor: "#1d4ed8",
-                    color: "#ffffff",
-                    cursor: "pointer",
-                    fontSize: 12,
-                  }}
-                >
-                  收藏此项
-                </button>
               </div>
             ))}
           </div>

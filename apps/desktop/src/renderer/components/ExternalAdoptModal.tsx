@@ -1,5 +1,6 @@
 import type { DiscoveredExternalInstallation, ProvenanceConfidence } from "@skill-studio/shared";
 import { type ReactElement, useCallback, useEffect, useState } from "react";
+import { type SemanticBadgeTone, StatusBadge } from "./StudioIcons";
 
 interface AdoptPlanView {
   readonly installPath: string;
@@ -19,12 +20,12 @@ interface UpstreamCheckView {
   readonly errorMessage: string | null;
 }
 
-const CONFIDENCE_BADGES: Readonly<
-  Record<ProvenanceConfidence, { label: string; bg: string; fg: string }>
+const CONFIDENCE_META: Readonly<
+  Record<ProvenanceConfidence, { label: string; tone: SemanticBadgeTone }>
 > = {
-  verified: { label: "来源已核实", bg: "#dcfce7", fg: "#166534" },
-  probable: { label: "线索推测（待人工确认）", bg: "#fef9c3", fg: "#854d0e" },
-  unverified: { label: "来源未核实（仅名称匹配）", bg: "#fee2e2", fg: "#991b1b" },
+  verified: { label: "来源已核实", tone: "success" },
+  probable: { label: "线索推测（待人工确认）", tone: "warning" },
+  unverified: { label: "来源未核实（仅名称匹配）", tone: "danger" },
 };
 
 const ADOPTABLE_LABELS: Readonly<
@@ -42,22 +43,13 @@ const UPSTREAM_LABELS: Readonly<Record<UpstreamCheckView["status"], string>> = {
   "check-failed": "检查失败",
 };
 
-const btn = {
-  padding: "5px 10px",
-  borderRadius: 6,
-  border: "1px solid #cbd5e1",
-  backgroundColor: "#ffffff",
-  cursor: "pointer",
-  fontSize: 12,
-} as const;
-
 export interface ExternalAdoptModalProps {
   readonly plan: AdoptPlanView;
   readonly onCancel: () => void;
   readonly onConfirm: () => Promise<void> | void;
 }
 
-/** Multi-step migration plan preview & explicit adopt confirmation dialog (T050). */
+/** Multi-step migration plan preview & explicit adopt confirmation dialog. */
 export function ExternalAdoptModal(props: ExternalAdoptModalProps): ReactElement {
   const { plan, onCancel, onConfirm } = props;
   return (
@@ -65,62 +57,51 @@ export function ExternalAdoptModal(props: ExternalAdoptModalProps): ReactElement
       role="dialog"
       aria-modal="true"
       aria-label="外部安装接管迁移计划"
-      style={{
-        position: "fixed",
-        inset: 0,
-        backgroundColor: "rgba(15, 23, 42, 0.45)",
-        display: "flex",
-        alignItems: "center",
-        justifyContent: "center",
-      }}
+      className="ag-modal-backdrop"
     >
-      <div
-        style={{
-          backgroundColor: "#ffffff",
-          borderRadius: 10,
-          padding: 20,
-          width: 560,
-          display: "flex",
-          flexDirection: "column",
-          gap: 10,
-          fontSize: 13,
-        }}
-      >
-        <h3 style={{ margin: 0, fontSize: 16 }}>接管迁移计划：{plan.skillName}</h3>
-        <div style={{ color: "#475569", wordBreak: "break-all" }}>
-          原安装位置：{plan.installPath}
+      <div className="ag-modal">
+        <h3 className="ag-modal__title">
+          接管迁移计划：<code>{plan.skillName}</code>
+        </h3>
+        <div className="ag-muted ag-break-all">
+          原安装位置：<code>{plan.installPath}</code>
         </div>
-        <div>
-          接管结果：
-          <strong>
-            {plan.resultingKind === "adapted"
-              ? "检测到本地修改，将保留为本地改编资产（adapted）"
-              : "内容与已核实上游一致，将纳管为第三方受管原版（external）"}
-          </strong>
-        </div>
-        <div>
-          联动宿主：{plan.hostTargets.map((t) => `${t.hostId}(${t.scope})`).join(", ") || "无"}
+        <div className="ag-subcard">
+          <div>
+            接管结果：
+            <strong>
+              {plan.resultingKind === "adapted"
+                ? "检测到本地修改，将保留为本地改编资产（adapted）"
+                : "内容与已核实上游一致，将纳管为第三方受管原版（external）"}
+            </strong>
+          </div>
+          <div className="ag-muted">
+            联动宿主：
+            <code>{plan.hostTargets.map((t) => `${t.hostId}(${t.scope})`).join(", ") || "无"}</code>
+          </div>
         </div>
         {plan.canExecute ? (
-          <ol style={{ margin: 0, paddingLeft: 20 }}>
+          <ol className="ag-secondary" style={{ margin: 0, paddingLeft: 20 }}>
             {plan.steps.map((step) => (
-              <li key={step}>{step}</li>
+              <li key={step} style={{ marginBottom: 4 }}>
+                {step}
+              </li>
             ))}
           </ol>
         ) : (
-          <div role="alert" style={{ color: "#b91c1c" }}>
-            无法接管：{plan.blockReason}
+          <div role="alert" className="ag-banner ag-banner--danger">
+            <span>无法接管：{plan.blockReason}</span>
           </div>
         )}
-        <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
-          <button type="button" onClick={onCancel} style={btn}>
+        <div className="ag-modal__footer">
+          <button type="button" onClick={onCancel} className="ag-btn">
             取消
           </button>
           {plan.canExecute ? (
             <button
               type="button"
               onClick={() => void onConfirm()}
-              style={{ ...btn, backgroundColor: "#b45309", color: "#ffffff", border: "none" }}
+              className="ag-btn ag-btn--warning"
             >
               确认显式接管
             </button>
@@ -229,100 +210,96 @@ export function ExternalInstallationsPanel(props: ExternalInstallationsPanelProp
   const visible = q ? items.filter((i) => i.detectedSkillName.toLowerCase().includes(q)) : items;
 
   return (
-    <section
-      aria-label="未接管外部安装列表"
-      style={{
-        backgroundColor: "#ffffff",
-        border: "1px solid #e2e8f0",
-        borderRadius: 10,
-        padding: 16,
-        display: "flex",
-        flexDirection: "column",
-        gap: 10,
-      }}
-    >
-      <h2 style={{ margin: 0, fontSize: 16 }}>
-        外部已安装 Skill（只读发现 · 共 {visible.length} 项）
-      </h2>
+    <section aria-label="未接管外部安装列表" className="ag-card">
+      <h2 className="ag-section-title">外部已安装 Skill（只读发现 · 共 {visible.length} 项）</h2>
       {error ? (
-        <div role="alert" style={{ color: "#b91c1c", fontSize: 13 }}>
-          {error}
+        <div role="alert" className="ag-banner ag-banner--danger">
+          <span>{error}</span>
         </div>
       ) : null}
-      {message ? (
-        <output style={{ display: "block", color: "#15803d", fontSize: 13 }}>{message}</output>
-      ) : null}
+      {message ? <output className="ag-banner ag-banner--success">{message}</output> : null}
+
       {visible.length === 0 ? (
-        <p style={{ margin: 0, color: "#64748b", fontSize: 14 }}>未检出匹配的外部未接管安装。</p>
+        <p className="ag-muted" style={{ margin: 0 }}>
+          未检出匹配的外部未接管安装。
+        </p>
       ) : (
-        visible.map((item) => {
-          const badge = CONFIDENCE_BADGES[item.provenanceConfidence];
-          const check = checks[item.installPath];
-          return (
-            <article
-              key={item.installPath}
-              aria-label={`外部安装 ${item.detectedSkillName}`}
-              style={{ border: "1px solid #e2e8f0", borderRadius: 8, padding: 10, fontSize: 13 }}
-            >
-              <div style={{ display: "flex", justifyContent: "space-between", gap: 8 }}>
-                <strong>{item.detectedSkillName}</strong>
-                <span
-                  style={{
-                    padding: "2px 8px",
-                    borderRadius: 999,
-                    backgroundColor: badge.bg,
-                    color: badge.fg,
-                    fontSize: 11,
-                    fontWeight: 600,
-                  }}
-                >
-                  {badge.label}
-                </span>
-              </div>
-              <div style={{ color: "#64748b", wordBreak: "break-all", marginTop: 4 }}>
-                {item.installPath}（{item.entryKind}）·{" "}
-                {item.hostTargets.map((t) => t.hostId).join(", ")}
-              </div>
-              <ul style={{ margin: "4px 0", paddingLeft: 18, color: "#334155" }}>
-                {item.provenanceEvidence.map((e) => (
-                  <li key={e}>{e}</li>
-                ))}
-              </ul>
-              <div style={{ color: "#475569" }}>
-                接管准入：{ADOPTABLE_LABELS[item.adoptableStatus]}
-                {item.hasLocalModifications ? " · 检测到本地修改" : ""}
-              </div>
-              {check ? (
-                <div style={{ marginTop: 4 }}>
-                  只读检查结果：{UPSTREAM_LABELS[check.status]}
-                  {check.errorMessage ? `（${check.errorMessage}）` : ""}
+        <div className="ag-stack-sm">
+          {visible.map((item) => {
+            const badge = CONFIDENCE_META[item.provenanceConfidence];
+            const check = checks[item.installPath];
+            return (
+              <article
+                key={item.installPath}
+                aria-label={`外部安装 ${item.detectedSkillName}`}
+                className="ag-subcard"
+              >
+                <div className="ag-row-between">
+                  <strong className="ag-mono" style={{ fontSize: 13.5 }}>
+                    {item.detectedSkillName}
+                  </strong>
+                  <StatusBadge tone={badge.tone}>{badge.label}</StatusBadge>
                 </div>
-              ) : null}
-              <div style={{ display: "flex", gap: 6, marginTop: 8 }}>
-                {item.provenanceConfidence === "verified" ? (
-                  <button
-                    type="button"
-                    style={btn}
-                    onClick={() => void handleCheck(item.installPath)}
+                <div className="ag-muted ag-break-all">
+                  <code>{item.installPath}</code>（{item.entryKind}）·{" "}
+                  {item.hostTargets.map((t) => t.hostId).join(", ")}
+                </div>
+                <ul className="ag-secondary" style={{ margin: "2px 0", paddingLeft: 18 }}>
+                  {item.provenanceEvidence.map((e) => (
+                    <li key={e}>{e}</li>
+                  ))}
+                </ul>
+                <div className="ag-row">
+                  <StatusBadge
+                    tone={item.adoptableStatus === "eligible" ? "primary" : "neutral"}
+                    dot={false}
                   >
-                    只读检查更新
-                  </button>
+                    接管准入：{ADOPTABLE_LABELS[item.adoptableStatus]}
+                  </StatusBadge>
+                  {item.hasLocalModifications ? (
+                    <StatusBadge tone="warning">检测到本地修改</StatusBadge>
+                  ) : null}
+                </div>
+                {check ? (
+                  <div className="ag-secondary" style={{ fontSize: 12.5 }}>
+                    只读检查结果：{UPSTREAM_LABELS[check.status]}
+                    {check.errorMessage ? `（${check.errorMessage}）` : ""}
+                  </div>
                 ) : null}
-                {item.adoptableStatus !== "blocked-protected" &&
-                item.entryKind !== "broken-external-symlink" ? (
-                  <button type="button" style={btn} onClick={() => void handleImport(item)}>
-                    导入独立副本
-                  </button>
-                ) : null}
-                {item.adoptableStatus === "eligible" ? (
-                  <button type="button" style={btn} onClick={() => void handlePlanAdopt(item)}>
-                    预览并接管...
-                  </button>
-                ) : null}
-              </div>
-            </article>
-          );
-        })
+                <div className="ag-row" style={{ paddingTop: 2 }}>
+                  {item.provenanceConfidence === "verified" ? (
+                    <button
+                      type="button"
+                      className="ag-btn ag-btn--sm"
+                      onClick={() => void handleCheck(item.installPath)}
+                    >
+                      只读检查更新
+                    </button>
+                  ) : null}
+                  {item.adoptableStatus !== "blocked-protected" &&
+                  item.entryKind !== "broken-external-symlink" ? (
+                    <button
+                      type="button"
+                      className="ag-btn ag-btn--sm"
+                      onClick={() => void handleImport(item)}
+                    >
+                      导入独立副本
+                    </button>
+                  ) : null}
+                  {item.adoptableStatus === "eligible" ? (
+                    <button
+                      type="button"
+                      className="ag-btn ag-btn--sm ag-btn--soft"
+                      onClick={() => void handlePlanAdopt(item)}
+                    >
+                      预览并接管...
+                    </button>
+                  ) : null}
+                </div>
+              </article>
+            );
+          })}
+        </div>
       )}
       {plan ? (
         <ExternalAdoptModal

@@ -7,6 +7,7 @@ import type {
 import { type FormEvent, type ReactElement, useCallback, useEffect, useRef, useState } from "react";
 import { ExternalInstallationsPanel } from "../components/ExternalAdoptModal";
 import { SkillEditorPanel } from "../components/SkillEditorPanel";
+import { type SemanticBadgeTone, StatusBadge, StudioIcon } from "../components/StudioIcons";
 import type { EnrichedAssetViewItem } from "./OverviewView";
 
 type LibraryFilterTab =
@@ -58,6 +59,13 @@ const KIND_LABELS: Readonly<Record<AssetKind, string>> = {
   composite: "组合工作流",
 };
 
+const KIND_TONES: Readonly<Record<AssetKind, SemanticBadgeTone>> = {
+  native: "primary",
+  adapted: "accent",
+  external: "warning",
+  composite: "primary",
+};
+
 export interface LibraryViewProps {
   readonly activeLibrary: RegisteredLibrary | null;
   readonly initialSelectedAssetId?: AssetId | null;
@@ -77,7 +85,6 @@ export function LibraryView(props: LibraryViewProps): ReactElement {
   );
   const [selectedDetail, setSelectedDetail] = useState<AssetDetailResponse | null>(null);
 
-  // Personal knowledge editor fields
   const [zhName, setZhName] = useState("");
   const [purposeSummary, setPurposeSummary] = useState("");
   const [category, setCategory] = useState("");
@@ -85,10 +92,8 @@ export function LibraryView(props: LibraryViewProps): ReactElement {
   const [notesMarkdown, setNotesMarkdown] = useState("");
   const [archiveDisableChecked, setArchiveDisableChecked] = useState(false);
 
-  // Controlled removal modal state
   const [removePlan, setRemovePlan] = useState<RemoveAssetPlanResponse | null>(null);
 
-  // New native asset form
   const [newSkillName, setNewSkillName] = useState("");
   const [newSkillDescription, setNewSkillDescription] = useState("");
 
@@ -299,15 +304,8 @@ export function LibraryView(props: LibraryViewProps): ReactElement {
 
   if (!activeLibrary && filterTab !== "unmanaged-external") {
     return (
-      <div
-        style={{
-          backgroundColor: "#ffffff",
-          border: "1px solid #e2e8f0",
-          borderRadius: 10,
-          padding: 20,
-        }}
-      >
-        <p style={{ margin: 0, color: "#475569" }}>
+      <div className="ag-card">
+        <p className="ag-secondary" style={{ margin: 0 }}>
           尚未激活本地个人资产库，请先在“概览”页创建或关联资产库，或切换至“外部安装”分栏查看本机只读扫描结果。
         </p>
       </div>
@@ -315,182 +313,110 @@ export function LibraryView(props: LibraryViewProps): ReactElement {
   }
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
-      {errorMessage ? (
-        <div
-          role="alert"
-          style={{
-            padding: "10px 14px",
-            borderRadius: 8,
-            backgroundColor: "#fef2f2",
-            border: "1px solid #fecaca",
-            color: "#b91c1c",
-          }}
-        >
-          {errorMessage}
-        </div>
-      ) : null}
+    <div className="ag-library-workspace">
+      <div className="ag-library-toolbar-stack">
+        {errorMessage ? (
+          <div role="alert" className="ag-banner ag-banner--danger">
+            <span>{errorMessage}</span>
+          </div>
+        ) : null}
 
-      {statusMessage ? (
-        <output
-          style={{
-            display: "block",
-            padding: "10px 14px",
-            borderRadius: 8,
-            backgroundColor: "#f0fdf4",
-            border: "1px solid #bbf7d0",
-            color: "#15803d",
-          }}
-        >
-          {statusMessage}
-        </output>
-      ) : null}
+        {statusMessage ? (
+          <output className="ag-banner ag-banner--success">{statusMessage}</output>
+        ) : null}
 
-      {activeLibrary ? (
-        <form
-          aria-label="新建自研资产"
-          onSubmit={(e) => void handleCreateNativeAsset(e)}
-          style={{
-            backgroundColor: "#ffffff",
-            border: "1px solid #e2e8f0",
-            borderRadius: 10,
-            padding: 12,
-            display: "flex",
-            gap: 8,
-            alignItems: "center",
-          }}
-        >
-          <input
-            aria-label="新资产 Skill 名称"
-            placeholder="新 Skill 名称（小写短横线）"
-            value={newSkillName}
-            onChange={(e) => setNewSkillName(e.target.value)}
-            style={{ padding: "6px 8px", borderRadius: 6, border: "1px solid #cbd5e1", width: 220 }}
-          />
-          <input
-            aria-label="新资产描述"
-            placeholder="简要描述"
-            value={newSkillDescription}
-            onChange={(e) => setNewSkillDescription(e.target.value)}
-            style={{ flex: 1, padding: "6px 8px", borderRadius: 6, border: "1px solid #cbd5e1" }}
-          />
-          <button
-            type="submit"
-            disabled={newSkillName.trim().length === 0}
-            style={{
-              padding: "7px 12px",
-              borderRadius: 6,
-              border: "none",
-              backgroundColor: "#0f766e",
-              color: "#ffffff",
-              cursor: "pointer",
-              fontSize: 13,
-            }}
+        {activeLibrary ? (
+          <form
+            aria-label="新建自研资产"
+            onSubmit={(e) => void handleCreateNativeAsset(e)}
+            className="ag-card ag-card--compact"
           >
-            新建自研资产
-          </button>
-        </form>
-      ) : null}
-
-      {/* Filter Tabs + Search Bar */}
-      <div
-        style={{
-          backgroundColor: "#ffffff",
-          border: "1px solid #e2e8f0",
-          borderRadius: 10,
-          padding: 14,
-          display: "flex",
-          flexDirection: "column",
-          gap: 12,
-        }}
-      >
-        <div
-          role="tablist"
-          aria-label="技能资产分类筛选"
-          style={{ display: "flex", gap: 6, flexWrap: "wrap" }}
-        >
-          {FILTER_TABS.map((tab) => {
-            const active = filterTab === tab.id;
-            return (
+            <div className="ag-row">
+              <input
+                aria-label="新资产 Skill 名称"
+                placeholder="新 Skill 名称（小写短横线）"
+                value={newSkillName}
+                onChange={(e) => setNewSkillName(e.target.value)}
+                className="ag-input ag-mono"
+                style={{ width: 220 }}
+              />
+              <input
+                aria-label="新资产描述"
+                placeholder="简要描述（可选）"
+                value={newSkillDescription}
+                onChange={(e) => setNewSkillDescription(e.target.value)}
+                className="ag-input"
+                style={{ flex: 1, minWidth: 180 }}
+              />
               <button
-                key={tab.id}
-                type="button"
-                role="tab"
-                aria-selected={active}
-                onClick={() => setFilterTab(tab.id)}
-                style={{
-                  padding: "6px 12px",
-                  borderRadius: 6,
-                  border: "1px solid #cbd5e1",
-                  backgroundColor: active ? "#1d4ed8" : "#ffffff",
-                  color: active ? "#ffffff" : "#334155",
-                  cursor: "pointer",
-                  fontSize: 13,
-                }}
+                type="submit"
+                disabled={newSkillName.trim().length === 0}
+                className="ag-btn ag-btn--accent"
               >
-                {tab.label}
+                <StudioIcon name="plus" size={14} />
+                <span>新建自研资产</span>
               </button>
-            );
-          })}
-        </div>
+            </div>
+          </form>
+        ) : null}
 
-        <div style={{ display: "flex", gap: 10 }}>
-          <input
-            aria-label="搜索技能资产"
-            type="search"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="搜索中文名称、标签、个人备注或英文名..."
-            style={{
-              flex: 1,
-              padding: "8px 10px",
-              borderRadius: 6,
-              border: "1px solid #cbd5e1",
-              fontSize: 14,
-            }}
-          />
-          <input
-            aria-label="按分类筛选"
-            type="text"
-            value={categoryFilter}
-            onChange={(e) => setCategoryFilter(e.target.value)}
-            placeholder="按个人分类过滤..."
-            style={{
-              width: 180,
-              padding: "8px 10px",
-              borderRadius: 6,
-              border: "1px solid #cbd5e1",
-              fontSize: 14,
-            }}
-          />
+        <div className="ag-card ag-card--compact">
+          <div className="ag-row-between">
+            <div role="tablist" aria-label="技能资产分类筛选" className="ag-tabs">
+              {FILTER_TABS.map((tab) => {
+                const active = filterTab === tab.id;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={active}
+                    onClick={() => setFilterTab(tab.id)}
+                    className={`ag-tab${active ? " ag-tab--active" : ""}`}
+                  >
+                    {tab.label}
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="ag-row" style={{ flex: 1, minWidth: 280, justifyContent: "flex-end" }}>
+              <input
+                aria-label="搜索技能资产"
+                type="search"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="搜索中文名称、标签、个人备注或英文名..."
+                className="ag-input"
+                style={{ flex: 1, minWidth: 200 }}
+              />
+              <input
+                aria-label="按分类筛选"
+                type="text"
+                value={categoryFilter}
+                onChange={(e) => setCategoryFilter(e.target.value)}
+                placeholder="按个人分类过滤..."
+                className="ag-input"
+                style={{ width: 164 }}
+              />
+            </div>
+          </div>
         </div>
       </div>
 
-      {/* Main Master-Detail Content */}
       {filterTab === "unmanaged-external" ? (
-        <ExternalInstallationsPanel searchQuery={searchQuery} onDataMutated={onDataMutated} />
+        <div className="ag-library-inspector" style={{ flex: 1 }}>
+          <ExternalInstallationsPanel searchQuery={searchQuery} onDataMutated={onDataMutated} />
+        </div>
       ) : (
-        <div
-          style={{
-            display: "grid",
-            gridTemplateColumns: selectedDetail ? "1fr 420px" : "1fr",
-            gap: 16,
-          }}
-        >
+        <div data-testid="library-split-workspace" className="ag-library-split">
           <section
             aria-label="受管技能资产列表"
-            style={{
-              backgroundColor: "#ffffff",
-              border: "1px solid #e2e8f0",
-              borderRadius: 10,
-              padding: 16,
-              display: "flex",
-              flexDirection: "column",
-              gap: 10,
-            }}
+            data-testid="library-master-list"
+            className="ag-library-master"
           >
             {assets.length === 0 ? (
-              <p style={{ margin: 0, color: "#64748b", fontSize: 14 }}>
+              <p className="ag-muted" style={{ margin: 8 }}>
                 当前筛选条件下暂无匹配的技能资产。
               </p>
             ) : (
@@ -501,32 +427,27 @@ export function LibraryView(props: LibraryViewProps): ReactElement {
                     key={item.asset.assetId}
                     type="button"
                     onClick={() => setSelectedAssetId(item.asset.assetId)}
-                    style={{
-                      textAlign: "left",
-                      padding: "12px 14px",
-                      borderRadius: 8,
-                      border: isSelected ? "2px solid #1d4ed8" : "1px solid #e2e8f0",
-                      backgroundColor: isSelected ? "#eff6ff" : "#ffffff",
-                      cursor: "pointer",
-                    }}
+                    className={`ag-asset-card${isSelected ? " ag-asset-card--selected" : ""}`}
                   >
-                    <div style={{ display: "flex", justifyContent: "space-between", gap: 8 }}>
-                      <strong style={{ fontSize: 15 }}>
+                    <div className="ag-row-between">
+                      <strong style={{ fontSize: 13.5 }}>
                         {item.personalMeta.zhName
                           ? `${item.personalMeta.zhName} (${item.asset.skillName})`
                           : item.asset.skillName}
                       </strong>
-                      <span style={{ fontSize: 12, color: "#475569" }}>
+                      <StatusBadge tone={KIND_TONES[item.asset.kind]}>
                         {KIND_LABELS[item.asset.kind]}
                         {item.personalMeta.isArchived ? " · 已归档" : ""}
-                      </span>
+                      </StatusBadge>
                     </div>
+
                     {item.personalMeta.purposeSummary ? (
-                      <div style={{ fontSize: 13, color: "#334155", marginTop: 4 }}>
+                      <div className="ag-secondary" style={{ fontSize: 12.5 }}>
                         {item.personalMeta.purposeSummary}
                       </div>
                     ) : null}
-                    <div style={{ fontSize: 12, color: "#64748b", marginTop: 6 }}>
+
+                    <div className="ag-muted">
                       {item.personalMeta.category ? `分类: ${item.personalMeta.category} · ` : ""}
                       {item.personalMeta.tags.length > 0
                         ? `标签: ${item.personalMeta.tags.join(" / ")}`
@@ -538,257 +459,226 @@ export function LibraryView(props: LibraryViewProps): ReactElement {
             )}
           </section>
 
-          {selectedDetail ? (
-            <aside
-              aria-label="资产详情与个人知识抽屉"
-              style={{
-                backgroundColor: "#ffffff",
-                border: "1px solid #e2e8f0",
-                borderRadius: 10,
-                padding: 18,
-                display: "flex",
-                flexDirection: "column",
-                gap: 14,
-              }}
-            >
-              <div>
-                <h2 style={{ margin: 0, fontSize: 17 }}>
-                  {selectedDetail.personalMeta.zhName || selectedDetail.asset.skillName}
-                </h2>
-                <div style={{ fontSize: 12, color: "#64748b", marginTop: 4 }}>
-                  英文名: {selectedDetail.asset.skillName} · ID: {selectedDetail.asset.assetId}
-                </div>
-                <div style={{ fontSize: 12, color: "#475569", marginTop: 2 }}>
-                  权限边界:{" "}
-                  {selectedDetail.asset.authoringMode === "readonly"
-                    ? "只读原版（个人知识独立保存，不受上游升级覆盖）"
-                    : "可编辑源码资产"}
-                </div>
-                <div style={{ fontSize: 12, color: "#475569", marginTop: 2 }}>
-                  调用记录：
-                  {selectedDetail.reviewRecord.verifiedInvocationState === "unknown"
-                    ? "未知（无宿主实证）"
-                    : `已核实 (${selectedDetail.reviewRecord.lastVerifiedInvokedAt ?? ""})`}
-                </div>
+          <div data-testid="library-inspector-pane" className="ag-library-inspector">
+            {!selectedDetail ? (
+              <div className="ag-empty-state">
+                <StudioIcon name="library" size={26} />
+                <strong style={{ color: "var(--ag-fg)", fontSize: 14.5 }}>
+                  从左侧列表选择一项技能资产
+                </strong>
+                <span className="ag-muted">
+                  可在右侧独立工作台内同屏维护个人中文知识备注、浏览文件树、编辑预览 SKILL.md
+                  并发布稳定快照。
+                </span>
               </div>
+            ) : (
+              <>
+                <aside aria-label="资产详情与个人知识抽屉" className="ag-card">
+                  <div className="ag-section-header">
+                    <div>
+                      <h2 className="ag-section-title" style={{ fontSize: 16 }}>
+                        {selectedDetail.personalMeta.zhName || selectedDetail.asset.skillName}
+                      </h2>
+                      <div className="ag-muted" style={{ marginTop: 3 }}>
+                        英文名: <code>{selectedDetail.asset.skillName}</code> · ID:{" "}
+                        <code>{selectedDetail.asset.assetId}</code>
+                      </div>
+                    </div>
 
-              <form
-                aria-label="个人知识维护表单"
-                onSubmit={(e) => void handleSavePersonalKnowledge(e)}
-                style={{ display: "flex", flexDirection: "column", gap: 10 }}
-              >
-                <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 13 }}>
-                  <span>中文名称</span>
-                  <input
-                    aria-label="中文名称"
-                    type="text"
-                    value={zhName}
-                    onChange={(e) => setZhName(e.target.value)}
-                    style={{ padding: "6px 8px", borderRadius: 6, border: "1px solid #cbd5e1" }}
-                  />
-                </label>
+                    <div className="ag-row">
+                      <StatusBadge tone={KIND_TONES[selectedDetail.asset.kind]}>
+                        {KIND_LABELS[selectedDetail.asset.kind]}
+                      </StatusBadge>
+                      <StatusBadge
+                        tone={
+                          selectedDetail.asset.authoringMode === "readonly" ? "warning" : "success"
+                        }
+                      >
+                        {selectedDetail.asset.authoringMode === "readonly"
+                          ? "只读原版（个人知识独立保存）"
+                          : "可编辑源码资产"}
+                      </StatusBadge>
+                      <StatusBadge
+                        tone={
+                          selectedDetail.reviewRecord.verifiedInvocationState === "unknown"
+                            ? "neutral"
+                            : "success"
+                        }
+                      >
+                        调用记录：
+                        {selectedDetail.reviewRecord.verifiedInvocationState === "unknown"
+                          ? "未知（无宿主实证）"
+                          : `已核实 (${selectedDetail.reviewRecord.lastVerifiedInvokedAt ?? ""})`}
+                      </StatusBadge>
+                    </div>
+                  </div>
 
-                <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 13 }}>
-                  <span>用途说明</span>
-                  <input
-                    aria-label="用途说明"
-                    type="text"
-                    value={purposeSummary}
-                    onChange={(e) => setPurposeSummary(e.target.value)}
-                    style={{ padding: "6px 8px", borderRadius: 6, border: "1px solid #cbd5e1" }}
-                  />
-                </label>
-
-                <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 13 }}>
-                  <span>个人分类</span>
-                  <input
-                    aria-label="个人分类"
-                    type="text"
-                    value={category}
-                    onChange={(e) => setCategory(e.target.value)}
-                    style={{ padding: "6px 8px", borderRadius: 6, border: "1px solid #cbd5e1" }}
-                  />
-                </label>
-
-                <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 13 }}>
-                  <span>标签（逗号分隔）</span>
-                  <input
-                    aria-label="标签"
-                    type="text"
-                    value={tagsText}
-                    onChange={(e) => setTagsText(e.target.value)}
-                    placeholder="例如：审查, 核心规范"
-                    style={{ padding: "6px 8px", borderRadius: 6, border: "1px solid #cbd5e1" }}
-                  />
-                </label>
-
-                <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 13 }}>
-                  <span>个人维护备注</span>
-                  <textarea
-                    aria-label="个人维护备注"
-                    rows={4}
-                    value={notesMarkdown}
-                    onChange={(e) => setNotesMarkdown(e.target.value)}
-                    style={{ padding: "6px 8px", borderRadius: 6, border: "1px solid #cbd5e1" }}
-                  />
-                </label>
-
-                <button
-                  type="submit"
-                  style={{
-                    padding: "8px 12px",
-                    borderRadius: 6,
-                    border: "none",
-                    backgroundColor: "#1d4ed8",
-                    color: "#ffffff",
-                    fontWeight: 600,
-                    cursor: "pointer",
-                  }}
-                >
-                  保存个人知识
-                </button>
-              </form>
-
-              <div
-                style={{
-                  borderTop: "1px solid #e2e8f0",
-                  paddingTop: 12,
-                  display: "flex",
-                  flexDirection: "column",
-                  gap: 10,
-                }}
-              >
-                {!selectedDetail.personalMeta.isArchived ? (
-                  <label style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 13 }}>
-                    <input
-                      type="checkbox"
-                      checked={archiveDisableChecked}
-                      onChange={(e) => setArchiveDisableChecked(e.target.checked)}
-                    />
-                    <span>归档并同时停用宿主启用项</span>
-                  </label>
-                ) : null}
-
-                <div style={{ display: "flex", gap: 8 }}>
-                  <button
-                    type="button"
-                    onClick={() => void handleArchiveToggle()}
-                    style={{
-                      flex: 1,
-                      padding: "7px 10px",
-                      borderRadius: 6,
-                      border: "1px solid #cbd5e1",
-                      backgroundColor: "#f8fafc",
-                      cursor: "pointer",
-                      fontSize: 13,
-                    }}
+                  <form
+                    aria-label="个人知识维护表单"
+                    onSubmit={(e) => void handleSavePersonalKnowledge(e)}
+                    className="ag-stack-sm"
                   >
-                    {selectedDetail.personalMeta.isArchived ? "取消归档" : "归档资产"}
-                  </button>
+                    <div className="ag-grid-2">
+                      <label className="ag-field">
+                        <span className="ag-field__label">中文名称</span>
+                        <input
+                          aria-label="中文名称"
+                          type="text"
+                          value={zhName}
+                          onChange={(e) => setZhName(e.target.value)}
+                          className="ag-input"
+                        />
+                      </label>
 
-                  <button
-                    type="button"
-                    onClick={() => void handleOpenRemovePlan()}
-                    style={{
-                      padding: "7px 10px",
-                      borderRadius: 6,
-                      border: "1px solid #fecaca",
-                      backgroundColor: "#fef2f2",
-                      color: "#b91c1c",
-                      cursor: "pointer",
-                      fontSize: 13,
-                    }}
-                  >
-                    移除资产...
-                  </button>
-                </div>
-              </div>
-            </aside>
-          ) : null}
+                      <label className="ag-field">
+                        <span className="ag-field__label">个人分类</span>
+                        <input
+                          aria-label="个人分类"
+                          type="text"
+                          value={category}
+                          onChange={(e) => setCategory(e.target.value)}
+                          className="ag-input"
+                        />
+                      </label>
+                    </div>
+
+                    <div className="ag-grid-2">
+                      <label className="ag-field">
+                        <span className="ag-field__label">用途说明</span>
+                        <input
+                          aria-label="用途说明"
+                          type="text"
+                          value={purposeSummary}
+                          onChange={(e) => setPurposeSummary(e.target.value)}
+                          className="ag-input"
+                        />
+                      </label>
+
+                      <label className="ag-field">
+                        <span className="ag-field__label">标签（逗号分隔）</span>
+                        <input
+                          aria-label="标签"
+                          type="text"
+                          value={tagsText}
+                          onChange={(e) => setTagsText(e.target.value)}
+                          placeholder="例如：审查, 核心规范"
+                          className="ag-input"
+                        />
+                      </label>
+                    </div>
+
+                    <label className="ag-field">
+                      <span className="ag-field__label">个人维护备注</span>
+                      <textarea
+                        aria-label="个人维护备注"
+                        rows={3}
+                        value={notesMarkdown}
+                        onChange={(e) => setNotesMarkdown(e.target.value)}
+                        className="ag-textarea"
+                      />
+                    </label>
+
+                    <div className="ag-row-between" style={{ paddingTop: 4 }}>
+                      <div className="ag-row">
+                        <button type="submit" className="ag-btn ag-btn--primary">
+                          保存个人知识
+                        </button>
+                      </div>
+
+                      <div className="ag-row">
+                        {!selectedDetail.personalMeta.isArchived ? (
+                          <label className="ag-checkbox-label">
+                            <input
+                              type="checkbox"
+                              checked={archiveDisableChecked}
+                              onChange={(e) => setArchiveDisableChecked(e.target.checked)}
+                            />
+                            <span>归档并同时停用宿主启用项</span>
+                          </label>
+                        ) : null}
+
+                        <button
+                          type="button"
+                          onClick={() => void handleArchiveToggle()}
+                          className="ag-btn"
+                        >
+                          <StudioIcon name="archive" size={13} />
+                          <span>
+                            {selectedDetail.personalMeta.isArchived ? "取消归档" : "归档资产"}
+                          </span>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => void handleOpenRemovePlan()}
+                          className="ag-btn ag-btn--danger-outline"
+                        >
+                          <StudioIcon name="trash" size={13} />
+                          <span>移除资产...</span>
+                        </button>
+                      </div>
+                    </div>
+                  </form>
+                </aside>
+
+                <SkillEditorPanel
+                  key={selectedDetail.asset.assetId}
+                  assetId={selectedDetail.asset.assetId}
+                  skillName={selectedDetail.asset.skillName}
+                  kind={selectedDetail.asset.kind}
+                  authoringMode={selectedDetail.asset.authoringMode}
+                  onAssetForked={handleAssetForked}
+                  onMutated={onDataMutated}
+                />
+              </>
+            )}
+          </div>
         </div>
       )}
 
-      {selectedDetail && filterTab !== "unmanaged-external" ? (
-        <SkillEditorPanel
-          key={selectedDetail.asset.assetId}
-          assetId={selectedDetail.asset.assetId}
-          skillName={selectedDetail.asset.skillName}
-          kind={selectedDetail.asset.kind}
-          authoringMode={selectedDetail.asset.authoringMode}
-          onAssetForked={handleAssetForked}
-          onMutated={onDataMutated}
-        />
-      ) : null}
-
-      {/* Controlled Two-Step Removal Preview Modal */}
       {removePlan ? (
         <div
           role="dialog"
           aria-modal="true"
           aria-label="移除受管资产确认"
-          style={{
-            position: "fixed",
-            inset: 0,
-            backgroundColor: "rgba(15, 23, 42, 0.45)",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            padding: 20,
-          }}
+          className="ag-modal-backdrop"
         >
-          <div
-            style={{
-              backgroundColor: "#ffffff",
-              borderRadius: 10,
-              padding: 20,
-              maxWidth: 520,
-              width: "100%",
-              display: "flex",
-              flexDirection: "column",
-              gap: 12,
-            }}
-          >
-            <h3 style={{ margin: 0, fontSize: 17 }}>移除受管资产预览：{removePlan.skillName}</h3>
+          <div className="ag-modal">
+            <h3 className="ag-modal__title">
+              移除受管资产预览：<code>{removePlan.skillName}</code>
+            </h3>
 
             {!removePlan.canRemove ? (
-              <div
-                style={{
-                  padding: 12,
-                  borderRadius: 8,
-                  backgroundColor: "#fef2f2",
-                  border: "1px solid #fecaca",
-                  color: "#991b1b",
-                  fontSize: 13,
-                }}
-              >
+              <div className="ag-banner ag-banner--danger ag-banner--stack">
                 <strong>当前无法移除（活跃启用或工作流依赖保护阻断）：</strong>
                 {removePlan.blockingEnablements.length > 0 ? (
-                  <ul style={{ margin: "6px 0 0", paddingLeft: 18 }}>
+                  <ul style={{ margin: "4px 0 0", paddingLeft: 18 }}>
                     {removePlan.blockingEnablements.map((item) => (
                       <li key={item.installPath}>
-                        仍在宿主启用：{item.hostId} ({item.installPath})
+                        仍在宿主启用：{item.hostId} (<code>{item.installPath}</code>)
                       </li>
                     ))}
                   </ul>
                 ) : null}
                 {removePlan.blockingWorkflows.length > 0 ? (
-                  <ul style={{ margin: "6px 0 0", paddingLeft: 18 }}>
+                  <ul style={{ margin: "4px 0 0", paddingLeft: 18 }}>
                     {removePlan.blockingWorkflows.map((wf) => (
                       <li key={`${wf.workflowAssetId}:${wf.slotKey}`}>
-                        仍被组合工作流引用：{wf.workflowSkillName} ({wf.workflowAssetId})
+                        仍被组合工作流引用：{wf.workflowSkillName} (
+                        <code>{wf.workflowAssetId}</code>)
                       </li>
                     ))}
                   </ul>
                 ) : null}
               </div>
             ) : (
-              <div style={{ fontSize: 13, color: "#334155" }}>
-                <p style={{ margin: "0 0 6px" }}>
+              <div className="ag-subcard">
+                <p className="ag-secondary" style={{ margin: 0 }}>
                   预检通过（无活跃宿主启用、无组合工作流反向引用），将清理以下受管目录与元数据：
                 </p>
                 <ul style={{ margin: 0, paddingLeft: 18 }}>
                   {removePlan.filesToRemove.map((f) => (
-                    <li key={f} style={{ wordBreak: "break-all" }}>
+                    <li key={f} className="ag-mono ag-break-all" style={{ fontSize: 12 }}>
                       {f}
                     </li>
                   ))}
@@ -796,33 +686,15 @@ export function LibraryView(props: LibraryViewProps): ReactElement {
               </div>
             )}
 
-            <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
-              <button
-                type="button"
-                onClick={() => setRemovePlan(null)}
-                style={{
-                  padding: "7px 14px",
-                  borderRadius: 6,
-                  border: "1px solid #cbd5e1",
-                  backgroundColor: "#ffffff",
-                  cursor: "pointer",
-                }}
-              >
+            <div className="ag-modal__footer">
+              <button type="button" onClick={() => setRemovePlan(null)} className="ag-btn">
                 取消
               </button>
               {removePlan.canRemove ? (
                 <button
                   type="button"
                   onClick={() => void handleConfirmExecuteRemove()}
-                  style={{
-                    padding: "7px 14px",
-                    borderRadius: 6,
-                    border: "none",
-                    backgroundColor: "#dc2626",
-                    color: "#ffffff",
-                    fontWeight: 600,
-                    cursor: "pointer",
-                  }}
+                  className="ag-btn ag-btn--danger"
                 >
                   确认永久移除
                 </button>

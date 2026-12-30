@@ -1,6 +1,7 @@
 import type { BackupManifest, RegisteredLibrary, StudioPreferences } from "@skill-studio/shared";
 import { type FormEvent, type ReactElement, useCallback, useEffect, useState } from "react";
 import { GitSyncPanel } from "../components/GitSyncPanel";
+import { StatusBadge } from "../components/StudioIcons";
 
 interface GitHubAuthStatusView {
   readonly keychainProvider: "os" | "memory";
@@ -52,46 +53,17 @@ export interface SettingsViewProps {
   readonly onLibrariesChanged: () => Promise<void>;
 }
 
-const cardStyle = {
-  backgroundColor: "#ffffff",
-  border: "1px solid #e2e8f0",
-  borderRadius: 10,
-  padding: 18,
-  display: "flex",
-  flexDirection: "column" as const,
-  gap: 12,
-};
-
-const inputStyle = {
-  padding: "7px 10px",
-  borderRadius: 6,
-  border: "1px solid #cbd5e1",
-  fontSize: 13,
-};
-
-const btnStyle = {
-  padding: "7px 12px",
-  borderRadius: 6,
-  border: "1px solid #cbd5e1",
-  backgroundColor: "#ffffff",
-  cursor: "pointer",
-  fontSize: 13,
-};
-
 export function SettingsView(props: SettingsViewProps): ReactElement {
   const { activeLibrary, libraries, onLibrariesChanged } = props;
 
-  // Preferences state
   const [autoCheckIntervalHours, setAutoCheckIntervalHours] = useState<number>(6);
   const [snapshotRetentionCount, setSnapshotRetentionCount] = useState<number>(20);
   const [reviewThresholdDays, setReviewThresholdDays] = useState<number>(30);
   const [externalEditorCommand, setExternalEditorCommand] = useState<string>("");
 
-  // Keychain GitHub PAT state (never echoes saved plaintext token)
   const [authStatus, setAuthStatus] = useState<GitHubAuthStatusView | null>(null);
   const [tokenInput, setTokenInput] = useState("");
 
-  // Backup export & cross-machine restore wizard state
   const [exportPathInput, setExportPathInput] = useState("");
   const [lastExportResult, setLastExportResult] = useState<ExportBackupResultView | null>(null);
 
@@ -153,7 +125,6 @@ export function SettingsView(props: SettingsViewProps): ReactElement {
     const resp = await window.skillStudio.invoke("auth:saveKeychainToken", {
       token: tokenInput,
     });
-    // Immediately wipe input state so token never lingers in DOM
     setTokenInput("");
     if (!resp.ok) {
       setErrorMessage(resp.error?.message ?? "保存令牌至安全凭据库失败");
@@ -235,49 +206,30 @@ export function SettingsView(props: SettingsViewProps): ReactElement {
   }
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+    <div className="ag-stack">
       {errorMessage ? (
-        <div
-          role="alert"
-          style={{
-            padding: "10px 14px",
-            borderRadius: 8,
-            backgroundColor: "#fef2f2",
-            border: "1px solid #fecaca",
-            color: "#b91c1c",
-          }}
-        >
-          {errorMessage}
+        <div role="alert" className="ag-banner ag-banner--danger">
+          <span>{errorMessage}</span>
         </div>
       ) : null}
 
       {statusMessage ? (
-        <output
-          style={{
-            display: "block",
-            padding: "10px 14px",
-            borderRadius: 8,
-            backgroundColor: "#f0fdf4",
-            border: "1px solid #bbf7d0",
-            color: "#15803d",
-          }}
-        >
-          {statusMessage}
-        </output>
+        <output className="ag-banner ag-banner--success">{statusMessage}</output>
       ) : null}
 
-      {/* 1. Offline Complete Backup Export & Cross-Machine Restore Wizard */}
-      <section aria-label="离线完整备份与换机恢复" style={cardStyle}>
-        <h2 style={{ margin: 0, fontSize: 16 }}>无凭据离线完整备份与换机恢复</h2>
-        <p style={{ margin: 0, fontSize: 13, color: "#475569" }}>
-          备份包自动剥离 URL 内嵌认证凭据并执行敏感密钥阻断扫描，内置全文件 SHA-256
-          校验清单；换机恢复默认不触碰宿主目录，须重新确认目标宿主后才建立启用链接。
-        </p>
+      <section aria-label="离线完整备份与换机恢复" className="ag-card">
+        <div>
+          <h2 className="ag-section-title">无凭据离线完整备份与换机恢复</h2>
+          <p className="ag-section-subtitle">
+            备份包自动剥离 URL 内嵌认证凭据并执行敏感密钥阻断扫描，内置全文件 SHA-256
+            校验清单；换机恢复默认不触碰宿主目录，须重新确认目标宿主后才建立启用链接。
+          </p>
+        </div>
 
         <form
           aria-label="导出离线备份表单"
           onSubmit={(e) => void handleExportBackup(e)}
-          style={{ display: "flex", gap: 8, alignItems: "center" }}
+          className="ag-row"
         >
           <input
             aria-label="备份包输出路径"
@@ -285,40 +237,30 @@ export function SettingsView(props: SettingsViewProps): ReactElement {
             value={exportPathInput}
             onChange={(e) => setExportPathInput(e.target.value)}
             disabled={!activeLibrary}
-            style={{ ...inputStyle, flex: 1 }}
+            className="ag-input ag-mono"
+            style={{ flex: 1, minWidth: 260 }}
           />
           <button
             type="submit"
             disabled={!activeLibrary || exportPathInput.trim().length === 0}
-            style={{
-              ...btnStyle,
-              backgroundColor: "#1d4ed8",
-              color: "#ffffff",
-              border: "none",
-            }}
+            className="ag-btn ag-btn--primary"
           >
             导出离线备份包
           </button>
         </form>
 
         {lastExportResult ? (
-          <div style={{ fontSize: 12, color: "#15803d" }}>
-            最近导出：{lastExportResult.archivePath}（零凭据扫描通过 · 资产{" "}
+          <div style={{ fontSize: 12.5, color: "var(--ag-success)" }}>
+            最近导出：<code>{lastExportResult.archivePath}</code>（零凭据扫描通过 · 资产{" "}
             {lastExportResult.manifest.assetCount} 项）
           </div>
         ) : null}
 
-        <div
-          style={{
-            borderTop: "1px solid #e2e8f0",
-            paddingTop: 12,
-            display: "flex",
-            flexDirection: "column",
-            gap: 10,
-          }}
-        >
-          <strong style={{ fontSize: 14 }}>从离线备份包恢复（支持全新设备断网恢复）</strong>
-          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr auto", gap: 8 }}>
+        <hr className="ag-divider" />
+
+        <div className="ag-stack-sm">
+          <strong style={{ fontSize: 13.5 }}>从离线备份包恢复（支持全新设备断网恢复）</strong>
+          <div className="ag-row">
             <input
               aria-label="待恢复备份包路径"
               placeholder="备份包 .skillstudio-backup.tar.gz 路径"
@@ -327,7 +269,8 @@ export function SettingsView(props: SettingsViewProps): ReactElement {
                 setRestoreArchiveInput(e.target.value);
                 setRestorePlan(null);
               }}
-              style={inputStyle}
+              className="ag-input ag-mono"
+              style={{ flex: 1, minWidth: 220 }}
             />
             <input
               aria-label="恢复目标资产库目录"
@@ -337,55 +280,38 @@ export function SettingsView(props: SettingsViewProps): ReactElement {
                 setRestoreTargetDirInput(e.target.value);
                 setRestorePlan(null);
               }}
-              style={inputStyle}
+              className="ag-input ag-mono"
+              style={{ flex: 1, minWidth: 220 }}
             />
             <button
               type="button"
               disabled={!restoreArchiveInput.trim() || !restoreTargetDirInput.trim()}
               onClick={() => void requestRestorePlan(false)}
-              style={btnStyle}
+              className="ag-btn"
             >
               校验并预览恢复计划
             </button>
           </div>
 
           {restorePlan ? (
-            <section
-              aria-label="离线恢复确认面板"
-              style={{
-                padding: 14,
-                borderRadius: 8,
-                backgroundColor: "#f8fafc",
-                border: "1px solid #cbd5e1",
-                display: "flex",
-                flexDirection: "column",
-                gap: 8,
-                fontSize: 13,
-              }}
-            >
+            <section aria-label="离线恢复确认面板" className="ag-subcard ag-subcard--selected">
               <div>
                 <strong>SHA-256 完整性校验通过：</strong>
                 待恢复资产 {restorePlan.targetAssetIds.length} 项 → 目标目录{" "}
-                {restorePlan.targetLibraryDir}
+                <code>{restorePlan.targetLibraryDir}</code>
               </div>
 
               {restorePlan.previousEnablements.length > 0 ? (
-                <div>
-                  <div>
+                <div className="ag-stack-sm">
+                  <div className="ag-secondary" style={{ fontSize: 12.5 }}>
                     原设备曾启用宿主参考（共 {restorePlan.previousEnablements.length} 条）：
-                    {restorePlan.previousEnablements
-                      .map((h) => `${h.skillName}@${h.hostId}(${h.scope})`)
-                      .join(", ")}
+                    <code>
+                      {restorePlan.previousEnablements
+                        .map((h) => `${h.skillName}@${h.hostId}(${h.scope})`)
+                        .join(", ")}
+                    </code>
                   </div>
-                  <label
-                    style={{
-                      display: "flex",
-                      alignItems: "center",
-                      gap: 6,
-                      marginTop: 6,
-                      fontWeight: 500,
-                    }}
-                  >
+                  <label className="ag-checkbox-label">
                     <input
                       type="checkbox"
                       aria-label="确认在新设备重建原宿主启用软链接"
@@ -399,20 +325,15 @@ export function SettingsView(props: SettingsViewProps): ReactElement {
                 </div>
               ) : null}
 
-              <div style={{ display: "flex", gap: 8 }}>
+              <div className="ag-row" style={{ paddingTop: 2 }}>
                 <button
                   type="button"
                   onClick={() => void handleConfirmExecuteRestore()}
-                  style={{
-                    ...btnStyle,
-                    backgroundColor: "#0f766e",
-                    color: "#ffffff",
-                    border: "none",
-                  }}
+                  className="ag-btn ag-btn--accent"
                 >
                   确认执行离线恢复
                 </button>
-                <button type="button" onClick={() => setRestorePlan(null)} style={btnStyle}>
+                <button type="button" onClick={() => setRestorePlan(null)} className="ag-btn">
                   取消
                 </button>
               </div>
@@ -421,21 +342,24 @@ export function SettingsView(props: SettingsViewProps): ReactElement {
         </div>
       </section>
 
-      {/* 2. System Keychain GitHub Token Status (Never echoes plaintext token) */}
-      <section aria-label="GitHub 认证与系统钥匙串" style={cardStyle}>
-        <h2 style={{ margin: 0, fontSize: 16 }}>GitHub 访问认证（系统钥匙串零落盘保护）</h2>
+      <section aria-label="GitHub 认证与系统钥匙串" className="ag-card">
+        <div className="ag-row-between">
+          <h2 className="ag-section-title">GitHub 访问认证（系统钥匙串零落盘保护）</h2>
+          {authStatus ? (
+            <StatusBadge tone={authStatus.hasKeychainToken ? "success" : "neutral"}>
+              {authStatus.hasKeychainToken ? "已配置（不回显明文）" : "未配置"}
+            </StatusBadge>
+          ) : null}
+        </div>
+
         {authStatus ? (
-          <div style={{ fontSize: 13, color: "#334155" }}>
-            当前生效认证方式：<strong>{authStatus.activeMethod}</strong> · 凭据提供者：
-            {authStatus.keychainProvider} · 钥匙串已存令牌：
-            <strong>{authStatus.hasKeychainToken ? "已配置（不回显明文）" : "未配置"}</strong>
+          <div className="ag-secondary">
+            当前生效认证方式：<code>{authStatus.activeMethod}</code> · 凭据提供者：
+            <code>{authStatus.keychainProvider}</code>
           </div>
         ) : null}
 
-        <form
-          onSubmit={(e) => void handleSaveKeychainToken(e)}
-          style={{ display: "flex", gap: 8, alignItems: "center" }}
-        >
+        <form onSubmit={(e) => void handleSaveKeychainToken(e)} className="ag-row">
           <input
             aria-label="GitHub 个人访问令牌"
             type="password"
@@ -443,113 +367,121 @@ export function SettingsView(props: SettingsViewProps): ReactElement {
             placeholder="输入新 GitHub PAT（仅写入系统安全凭据库，绝不回显或写入备份）"
             value={tokenInput}
             onChange={(e) => setTokenInput(e.target.value)}
-            style={{ ...inputStyle, flex: 1 }}
+            className="ag-input ag-mono"
+            style={{ flex: 1, minWidth: 260 }}
           />
-          <button type="submit" disabled={!tokenInput.trim()} style={btnStyle}>
+          <button type="submit" disabled={!tokenInput.trim()} className="ag-btn ag-btn--soft">
             保存令牌至钥匙串
           </button>
           {authStatus?.hasKeychainToken ? (
-            <button type="button" onClick={() => void handleClearKeychainToken()} style={btnStyle}>
+            <button
+              type="button"
+              onClick={() => void handleClearKeychainToken()}
+              className="ag-btn ag-btn--danger-outline"
+            >
               清除钥匙串令牌
             </button>
           ) : null}
         </form>
       </section>
 
-      {/* 3. Runtime Check Interval, Snapshot Retention & Review Threshold Preferences */}
-      <section aria-label="运行期偏好配置" style={cardStyle}>
-        <h2 style={{ margin: 0, fontSize: 16 }}>检查周期、快照保留与回顾阈值偏好</h2>
-        <form
-          onSubmit={(e) => void handleSavePreferences(e)}
-          style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12, fontSize: 13 }}
-        >
-          <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-            <span>运行期异步检查周期（退出应用零后台驻留）</span>
-            <select
-              aria-label="运行期异步检查周期"
-              value={String(autoCheckIntervalHours)}
-              onChange={(e) => setAutoCheckIntervalHours(Number(e.target.value))}
-              style={inputStyle}
-            >
-              <option value="0">仅手动检查</option>
-              <option value="1">每 1 小时</option>
-              <option value="6">每 6 小时（默认）</option>
-              <option value="24">每 24 小时</option>
-            </select>
-          </label>
+      <section aria-label="运行期偏好配置" className="ag-card">
+        <h2 className="ag-section-title">检查周期、快照保留与回顾阈值偏好</h2>
+        <form onSubmit={(e) => void handleSavePreferences(e)} className="ag-stack-sm">
+          <div className="ag-grid-2">
+            <label className="ag-field">
+              <span className="ag-field__label">运行期异步检查周期（退出应用零后台驻留）</span>
+              <select
+                aria-label="运行期异步检查周期"
+                value={String(autoCheckIntervalHours)}
+                onChange={(e) => setAutoCheckIntervalHours(Number(e.target.value))}
+                className="ag-select"
+              >
+                <option value="0">仅手动检查</option>
+                <option value="1">每 1 小时</option>
+                <option value="6">每 6 小时（默认）</option>
+                <option value="24">每 24 小时</option>
+              </select>
+            </label>
 
-          <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-            <span>未引用历史稳定快照保留上限（当前生效快照永久保留）</span>
-            <input
-              aria-label="历史稳定快照保留上限"
-              type="number"
-              min={1}
-              max={500}
-              value={snapshotRetentionCount}
-              onChange={(e) => setSnapshotRetentionCount(Number(e.target.value))}
-              style={inputStyle}
-            />
-          </label>
+            <label className="ag-field">
+              <span className="ag-field__label">
+                未引用历史稳定快照保留上限（当前生效快照永久保留）
+              </span>
+              <input
+                aria-label="历史稳定快照保留上限"
+                type="number"
+                min={1}
+                max={500}
+                value={snapshotRetentionCount}
+                onChange={(e) => setSnapshotRetentionCount(Number(e.target.value))}
+                className="ag-input ag-mono"
+              />
+            </label>
 
-          <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-            <span>定期回顾提醒天数阈值</span>
-            <input
-              aria-label="定期回顾提醒天数阈值"
-              type="number"
-              min={0}
-              max={3650}
-              value={reviewThresholdDays}
-              onChange={(e) => setReviewThresholdDays(Number(e.target.value))}
-              style={inputStyle}
-            />
-          </label>
+            <label className="ag-field">
+              <span className="ag-field__label">定期回顾提醒天数阈值</span>
+              <input
+                aria-label="定期回顾提醒天数阈值"
+                type="number"
+                min={0}
+                max={3650}
+                value={reviewThresholdDays}
+                onChange={(e) => setReviewThresholdDays(Number(e.target.value))}
+                className="ag-input ag-mono"
+              />
+            </label>
 
-          <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-            <span>外部编辑器可执行命令（参数数组安全调用）</span>
-            <input
-              aria-label="外部编辑器命令"
-              type="text"
-              placeholder="例如：code 或 cursor"
-              value={externalEditorCommand}
-              onChange={(e) => setExternalEditorCommand(e.target.value)}
-              style={inputStyle}
-            />
-          </label>
+            <label className="ag-field">
+              <span className="ag-field__label">外部编辑器可执行命令（参数数组安全调用）</span>
+              <input
+                aria-label="外部编辑器命令"
+                type="text"
+                placeholder="例如：code 或 cursor"
+                value={externalEditorCommand}
+                onChange={(e) => setExternalEditorCommand(e.target.value)}
+                className="ag-input ag-mono"
+              />
+            </label>
+          </div>
 
-          <div>
-            <button
-              type="submit"
-              style={{
-                ...btnStyle,
-                backgroundColor: "#1d4ed8",
-                color: "#ffffff",
-                border: "none",
-              }}
-            >
+          <div style={{ paddingTop: 2 }}>
+            <button type="submit" className="ag-btn ag-btn--primary">
               保存偏好配置
             </button>
           </div>
         </form>
       </section>
 
-      {/* 4. Optional Controlled Git Sync Helper */}
       <GitSyncPanel activeLibrary={activeLibrary} onGitMutated={onLibrariesChanged} />
 
-      {/* 5. Registered Libraries Summary */}
-      <section aria-label="已登记本地资产库列表" style={cardStyle}>
-        <h2 style={{ margin: 0, fontSize: 16 }}>已登记本地资产库（共 {libraries.length} 个）</h2>
+      <section aria-label="已登记本地资产库列表" className="ag-card">
+        <h2 className="ag-section-title">已登记本地资产库（共 {libraries.length} 个）</h2>
         {libraries.length === 0 ? (
-          <p style={{ margin: 0, fontSize: 13, color: "#64748b" }}>尚未登记本地资产库。</p>
+          <p className="ag-muted" style={{ margin: 0 }}>
+            尚未登记本地资产库。
+          </p>
         ) : (
-          <ul style={{ margin: 0, paddingLeft: 18, fontSize: 13 }}>
+          <div className="ag-stack-sm">
             {libraries.map((lib) => (
-              <li key={lib.libraryId} style={{ marginBottom: 4 }}>
-                <strong>{lib.displayName}</strong> — {lib.rootPath}（
-                {lib.isActive ? "当前活动库" : "非活动已登记库"} ·{" "}
-                {lib.isGitRepo ? "Git 仓库" : "普通目录"}）
-              </li>
+              <div key={lib.libraryId} className="ag-subcard">
+                <div className="ag-row-between">
+                  <div>
+                    <strong>{lib.displayName}</strong> —{" "}
+                    <code className="ag-break-all">{lib.rootPath}</code>
+                  </div>
+                  <div className="ag-row">
+                    <StatusBadge tone={lib.isActive ? "primary" : "neutral"}>
+                      {lib.isActive ? "当前活动库" : "非活动已登记库"}
+                    </StatusBadge>
+                    <StatusBadge tone={lib.isGitRepo ? "accent" : "neutral"} dot={false}>
+                      {lib.isGitRepo ? "Git 仓库" : "普通目录"}
+                    </StatusBadge>
+                  </div>
+                </div>
+              </div>
             ))}
-          </ul>
+          </div>
         )}
       </section>
     </div>

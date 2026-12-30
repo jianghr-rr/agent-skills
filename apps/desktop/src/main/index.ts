@@ -70,12 +70,20 @@ function createRouter(): StudioIpcRouter {
 }
 
 function createMainWindow(): BrowserWindow {
+  const isMac = process.platform === "darwin";
   const win = new BrowserWindow({
-    width: 1320,
-    height: 840,
+    width: 1360,
+    height: 860,
     minWidth: 960,
     minHeight: 640,
     title: "Skill Studio",
+    backgroundColor: "#0e1015",
+    ...(isMac
+      ? {
+          titleBarStyle: "hiddenInset" as const,
+          trafficLightPosition: { x: 16, y: 16 },
+        }
+      : {}),
     show: true,
     webPreferences: {
       preload: path.join(CURRENT_DIR, "../preload/index.cjs"),

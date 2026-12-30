@@ -11,6 +11,7 @@ import type {
   VerifiedInvocationState,
 } from "@skill-studio/shared";
 import { type FormEvent, type ReactElement, useCallback, useEffect, useRef, useState } from "react";
+import { type SemanticBadgeTone, StatusBadge, StudioIcon } from "../components/StudioIcons";
 
 export interface EnrichedAssetViewItem {
   readonly asset: AssetManifestEntry;
@@ -54,6 +55,15 @@ export const OWNERSHIP_LABELS: Readonly<Record<HostOwnership, string>> = {
   "broken-external-symlink": "失效外部软链接",
 };
 
+export const OWNERSHIP_TONES: Readonly<Record<HostOwnership, SemanticBadgeTone>> = {
+  "managed-active-library": "primary",
+  "managed-other-library": "accent",
+  "external-symlink": "warning",
+  "external-directory": "warning",
+  "stale-managed-symlink": "danger",
+  "broken-external-symlink": "danger",
+};
+
 export const HOST_DISPLAY_NAMES: Readonly<Record<StudioHostId, string>> = {
   codex: "OpenAI Codex",
   claude: "Anthropic Claude Code",
@@ -67,14 +77,20 @@ export interface OverviewViewProps {
   readonly onOpenAssetInLibrary: (assetId: AssetId) => void;
 }
 
-function formatHostLoadState(ev: HostEnablementEvaluation): string {
+function formatHostLoadState(ev: HostEnablementEvaluation): {
+  label: string;
+  tone: SemanticBadgeTone;
+} {
   if (ev.hostLoadState === "shadowed") {
-    return `同名遮蔽 (被 ${ev.shadowedByHostId ?? "高优先级目录"} 遮蔽)`;
+    return {
+      label: `同名遮蔽 (被 ${ev.shadowedByHostId ?? "高优先级目录"} 遮蔽)`,
+      tone: "warning",
+    };
   }
   if (ev.hostLoadState === "verified-loaded") {
-    return "已核实加载";
+    return { label: "已核实加载", tone: "success" };
   }
-  return "未知";
+  return { label: "未知", tone: "neutral" };
 }
 
 export function OverviewView(props: OverviewViewProps): ReactElement {
@@ -261,80 +277,40 @@ export function OverviewView(props: OverviewViewProps): ReactElement {
       : 0);
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 20 }}>
+    <div className="ag-stack">
       {errorMessage ? (
-        <div
-          role="alert"
-          style={{
-            padding: "10px 14px",
-            borderRadius: 8,
-            backgroundColor: "#fef2f2",
-            border: "1px solid #fecaca",
-            color: "#b91c1c",
-          }}
-        >
-          {errorMessage}
+        <div role="alert" className="ag-banner ag-banner--danger">
+          <span>{errorMessage}</span>
         </div>
       ) : null}
 
       {statusMessage ? (
-        <output
-          style={{
-            display: "block",
-            padding: "10px 14px",
-            borderRadius: 8,
-            backgroundColor: "#f0fdf4",
-            border: "1px solid #bbf7d0",
-            color: "#15803d",
-          }}
-        >
-          {statusMessage}
-        </output>
+        <output className="ag-banner ag-banner--success">{statusMessage}</output>
       ) : null}
 
       {!activeLibrary ? (
-        <section
-          aria-label="首次启动资产库引导"
-          style={{
-            backgroundColor: "#ffffff",
-            border: "1px solid #e2e8f0",
-            borderRadius: 10,
-            padding: 20,
-          }}
-        >
-          <h2 style={{ margin: "0 0 8px", fontSize: 18 }}>
-            欢迎使用 Skill Studio — 创建或关联本地个人资产库
-          </h2>
-          <p style={{ margin: "0 0 16px", color: "#475569", fontSize: 14 }}>
-            支持任意本地普通目录（无需预先初始化 Git 或登录任何云端账号），所有核心能力离线可用。
-          </p>
+        <section aria-label="首次启动资产库引导" className="ag-card ag-card--accent">
+          <div>
+            <h2 className="ag-section-title" style={{ fontSize: 17 }}>
+              欢迎使用 Skill Studio — 创建或关联本地个人资产库
+            </h2>
+            <p className="ag-section-subtitle">
+              支持任意本地普通目录（无需预先初始化 Git 或登录任何云端账号），所有核心能力离线可用。
+            </p>
+          </div>
 
-          <div style={{ display: "flex", gap: 8, marginBottom: 16 }}>
+          <div className="ag-tabs">
             <button
               type="button"
               onClick={() => setOnboardingMode("init")}
-              style={{
-                padding: "6px 12px",
-                borderRadius: 6,
-                border: "1px solid #cbd5e1",
-                backgroundColor: onboardingMode === "init" ? "#1d4ed8" : "#ffffff",
-                color: onboardingMode === "init" ? "#ffffff" : "#334155",
-                cursor: "pointer",
-              }}
+              className={`ag-tab${onboardingMode === "init" ? " ag-tab--active" : ""}`}
             >
               创建全新资产库
             </button>
             <button
               type="button"
               onClick={() => setOnboardingMode("open")}
-              style={{
-                padding: "6px 12px",
-                borderRadius: 6,
-                border: "1px solid #cbd5e1",
-                backgroundColor: onboardingMode === "open" ? "#1d4ed8" : "#ffffff",
-                color: onboardingMode === "open" ? "#ffffff" : "#334155",
-                cursor: "pointer",
-              }}
+              className={`ag-tab${onboardingMode === "open" ? " ag-tab--active" : ""}`}
             >
               关联已有资产库
             </button>
@@ -342,310 +318,219 @@ export function OverviewView(props: OverviewViewProps): ReactElement {
 
           <form
             onSubmit={(e) => void handleOnboardingSubmit(e)}
-            style={{ display: "flex", flexDirection: "column", gap: 12, maxWidth: 620 }}
+            className="ag-stack-sm"
+            style={{ maxWidth: 640 }}
           >
-            <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 14 }}>
-              <span>资产库目录路径</span>
-              <div style={{ display: "flex", gap: 8 }}>
+            <label className="ag-field">
+              <span className="ag-field__label">资产库目录路径</span>
+              <div className="ag-row">
                 <input
                   aria-label="资产库目录路径"
                   type="text"
                   value={libraryDirInput}
                   onChange={(e) => setLibraryDirInput(e.target.value)}
                   placeholder="/path/to/my-skill-library"
-                  style={{
-                    flex: 1,
-                    padding: "8px 10px",
-                    borderRadius: 6,
-                    border: "1px solid #cbd5e1",
-                  }}
+                  className="ag-input ag-mono"
+                  style={{ flex: 1 }}
                 />
-                <button
-                  type="button"
-                  onClick={() => void handlePickDirectory()}
-                  style={{
-                    padding: "8px 12px",
-                    borderRadius: 6,
-                    border: "1px solid #cbd5e1",
-                    backgroundColor: "#f8fafc",
-                    cursor: "pointer",
-                  }}
-                >
-                  选择目录...
+                <button type="button" onClick={() => void handlePickDirectory()} className="ag-btn">
+                  <StudioIcon name="folder" size={14} />
+                  <span>选择目录...</span>
                 </button>
               </div>
             </label>
 
             {onboardingMode === "init" ? (
-              <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 14 }}>
-                <span>资产库名称（可选）</span>
+              <label className="ag-field">
+                <span className="ag-field__label">资产库名称（可选）</span>
                 <input
                   aria-label="资产库名称"
                   type="text"
                   value={libraryNameInput}
                   onChange={(e) => setLibraryNameInput(e.target.value)}
                   placeholder="例如：我的主力个人技能库"
-                  style={{
-                    padding: "8px 10px",
-                    borderRadius: 6,
-                    border: "1px solid #cbd5e1",
-                  }}
+                  className="ag-input"
                 />
               </label>
             ) : null}
 
-            <div>
-              <button
-                type="submit"
-                disabled={busy}
-                style={{
-                  padding: "8px 16px",
-                  borderRadius: 6,
-                  border: "none",
-                  backgroundColor: "#1d4ed8",
-                  color: "#ffffff",
-                  fontWeight: 600,
-                  cursor: "pointer",
-                }}
-              >
+            <div style={{ paddingTop: 4 }}>
+              <button type="submit" disabled={busy} className="ag-btn ag-btn--primary">
                 {onboardingMode === "init" ? "创建并激活资产库" : "关联并打开资产库"}
               </button>
             </div>
           </form>
         </section>
       ) : (
-        <section
-          aria-label="当前资产库统计概览"
-          style={{
-            display: "grid",
-            gridTemplateColumns: "repeat(auto-fit, minmax(210px, 1fr))",
-            gap: 14,
-          }}
-        >
-          <div
-            style={{
-              backgroundColor: "#ffffff",
-              border: "1px solid #e2e8f0",
-              borderRadius: 10,
-              padding: 16,
-            }}
-          >
-            <div style={{ fontSize: 13, color: "#64748b" }}>当前活动资产库</div>
-            <div style={{ fontSize: 18, fontWeight: 700, marginTop: 4 }}>
+        <section aria-label="当前资产库统计概览" className="ag-metric-grid">
+          <div className="ag-metric-card">
+            <div className="ag-row-between">
+              <span className="ag-metric-label">当前活动资产库</span>
+              <StatusBadge tone={activeLibrary.isGitRepo ? "primary" : "neutral"}>
+                {activeLibrary.isGitRepo
+                  ? "已关联 Git 仓库"
+                  : "非 Git 普通目录（本地功能完整可用）"}
+              </StatusBadge>
+            </div>
+            <div className="ag-metric-value" style={{ fontSize: 18 }}>
               {activeLibrary.displayName}
             </div>
-            <div style={{ fontSize: 12, color: "#475569", marginTop: 6 }}>
-              {activeLibrary.isGitRepo ? "已关联 Git 仓库" : "非 Git 普通目录（本地功能完整可用）"}
-            </div>
-            <div
-              style={{
-                fontSize: 11,
-                color: "#64748b",
-                marginTop: 4,
-                wordBreak: "break-all",
-              }}
-            >
-              {activeLibrary.rootPath}
+            <div className="ag-muted ag-mono ag-break-all">{activeLibrary.rootPath}</div>
+          </div>
+
+          <div className="ag-metric-card">
+            <span className="ag-metric-label">受管资产分类统计</span>
+            <div className="ag-metric-value">{activeUnarchived.length} 项日常维护</div>
+            <div className="ag-metric-meta">
+              <span>
+                自研 {nativeCount} · 改编 {adaptedCount} · 第三方 {externalManagedCount} · 工作流{" "}
+                {compositeCount} · 已归档 {archivedCount}
+              </span>
             </div>
           </div>
 
-          <div
-            style={{
-              backgroundColor: "#ffffff",
-              border: "1px solid #e2e8f0",
-              borderRadius: 10,
-              padding: 16,
-            }}
-          >
-            <div style={{ fontSize: 13, color: "#64748b" }}>受管资产分类统计</div>
-            <div style={{ fontSize: 22, fontWeight: 700, marginTop: 4 }}>
-              {activeUnarchived.length} 项日常维护
+          <div className="ag-metric-card">
+            <div className="ag-row-between">
+              <span className="ag-metric-label">健康提醒与待更新</span>
+              <StatusBadge tone={healthIssueCount > 0 ? "danger" : "success"}>
+                {healthIssueCount > 0 ? "需关注" : "环境正常"}
+              </StatusBadge>
             </div>
-            <div style={{ fontSize: 12, color: "#475569", marginTop: 6 }}>
-              自研 {nativeCount} · 改编 {adaptedCount} · 第三方 {externalManagedCount} · 工作流{" "}
-              {compositeCount} · 已归档 {archivedCount}
-            </div>
-          </div>
-
-          <div
-            style={{
-              backgroundColor: "#ffffff",
-              border: "1px solid #e2e8f0",
-              borderRadius: 10,
-              padding: 16,
-            }}
-          >
-            <div style={{ fontSize: 13, color: "#64748b" }}>健康提醒与待更新</div>
-            <div style={{ fontSize: 22, fontWeight: 700, marginTop: 4 }}>
-              {healthIssueCount} 项健康异常
-            </div>
-            <div style={{ fontSize: 12, color: "#475569", marginTop: 6 }}>
-              待处理更新提醒 {pendingUpdateAlertsCount} · 待定期回顾 {reviewQueue.length}
+            <div className="ag-metric-value">{healthIssueCount} 项健康异常</div>
+            <div className="ag-metric-meta">
+              <span>
+                待处理更新提醒 {pendingUpdateAlertsCount} · 待定期回顾 {reviewQueue.length}
+              </span>
             </div>
           </div>
         </section>
       )}
 
-      {/* Host Read-Only Discovery Section */}
-      <section
-        aria-label="本机多宿主只读扫描面板"
-        style={{
-          backgroundColor: "#ffffff",
-          border: "1px solid #e2e8f0",
-          borderRadius: 10,
-          padding: 20,
-        }}
-      >
-        <div
-          style={{
-            display: "flex",
-            justifyContent: "space-between",
-            alignItems: "center",
-            marginBottom: 12,
-          }}
-        >
+      <section aria-label="本机多宿主只读扫描面板" className="ag-card">
+        <div className="ag-section-header">
           <div>
-            <h2 style={{ margin: 0, fontSize: 17 }}>全机宿主安装归属扫描（纯只读）</h2>
-            <div style={{ fontSize: 12, color: "#64748b", marginTop: 2 }}>
+            <h2 className="ag-section-title">全机宿主安装归属扫描（纯只读）</h2>
+            <p className="ag-section-subtitle">
               现场核验 OpenAI Codex、Anthropic Claude Code、Google Antigravity
               与共享目录，不修改任何现有文件
-            </div>
+            </p>
           </div>
           <button
             type="button"
             disabled={busy}
             onClick={() => void handleRunHostScan()}
-            style={{
-              padding: "8px 14px",
-              borderRadius: 6,
-              border: "1px solid #1d4ed8",
-              backgroundColor: "#eff6ff",
-              color: "#1d4ed8",
-              fontWeight: 600,
-              cursor: "pointer",
-            }}
+            className="ag-btn ag-btn--soft"
           >
-            扫描全机宿主
+            <StudioIcon name="search" size={14} />
+            <span>扫描全机宿主</span>
           </button>
         </div>
 
         {!scanResult || scanResult.evaluations.length === 0 ? (
-          <p style={{ color: "#64748b", fontSize: 14, margin: 0 }}>
+          <p className="ag-muted" style={{ margin: 0 }}>
             当前受支持宿主目录中尚未检出已安装的 Skill 条目。
           </p>
         ) : (
-          <table
-            aria-label="宿主扫描归属结果表"
-            style={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}
-          >
-            <thead>
-              <tr style={{ borderBottom: "1px solid #e2e8f0", textAlign: "left" }}>
-                <th style={{ padding: "8px 6px" }}>宿主</th>
-                <th style={{ padding: "8px 6px" }}>作用域</th>
-                <th style={{ padding: "8px 6px" }}>Skill 名称</th>
-                <th style={{ padding: "8px 6px" }}>归属状态</th>
-                <th style={{ padding: "8px 6px" }}>宿主加载状态</th>
-              </tr>
-            </thead>
-            <tbody>
-              {scanResult.evaluations.map((ev) => (
-                <tr key={ev.installPath} style={{ borderBottom: "1px solid #f1f5f9" }}>
-                  <td style={{ padding: "8px 6px" }}>{HOST_DISPLAY_NAMES[ev.hostId]}</td>
-                  <td style={{ padding: "8px 6px" }}>{ev.scope === "global" ? "全局" : "项目"}</td>
-                  <td style={{ padding: "8px 6px", fontWeight: 600 }}>{ev.skillName}</td>
-                  <td style={{ padding: "8px 6px" }}>{OWNERSHIP_LABELS[ev.ownership]}</td>
-                  <td style={{ padding: "8px 6px" }}>{formatHostLoadState(ev)}</td>
+          <div className="ag-table-wrap">
+            <table aria-label="宿主扫描归属结果表" className="ag-table">
+              <thead>
+                <tr>
+                  <th>宿主</th>
+                  <th>作用域</th>
+                  <th>Skill 名称</th>
+                  <th>归属状态</th>
+                  <th>宿主加载状态</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {scanResult.evaluations.map((ev) => {
+                  const loadInfo = formatHostLoadState(ev);
+                  return (
+                    <tr key={ev.installPath}>
+                      <td>{HOST_DISPLAY_NAMES[ev.hostId]}</td>
+                      <td>
+                        <StatusBadge tone="neutral" dot={false}>
+                          {ev.scope === "global" ? "全局" : "项目"}
+                        </StatusBadge>
+                      </td>
+                      <td>
+                        <strong className="ag-mono">{ev.skillName}</strong>
+                      </td>
+                      <td>
+                        <StatusBadge tone={OWNERSHIP_TONES[ev.ownership]}>
+                          {OWNERSHIP_LABELS[ev.ownership]}
+                        </StatusBadge>
+                      </td>
+                      <td>
+                        <StatusBadge tone={loadInfo.tone}>{loadInfo.label}</StatusBadge>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
         )}
       </section>
 
-      {/* Periodic Review Checklist Card */}
       {activeLibrary ? (
-        <section
-          aria-label="定期回顾清单"
-          style={{
-            backgroundColor: "#ffffff",
-            border: "1px solid #e2e8f0",
-            borderRadius: 10,
-            padding: 20,
-          }}
-        >
-          <h2 style={{ margin: "0 0 6px", fontSize: 17 }}>
-            定期回顾清单（{reviewQueue.length} 项待复核）
-          </h2>
-          <p style={{ margin: "0 0 14px", fontSize: 12, color: "#64748b" }}>
-            区分收藏、查看、版本更新与人工复核记录；无宿主可靠证据时调用状态如实标记为“未知”。
-          </p>
+        <section aria-label="定期回顾清单" className="ag-card">
+          <div>
+            <h2 className="ag-section-title">定期回顾清单（{reviewQueue.length} 项待复核）</h2>
+            <p className="ag-section-subtitle">
+              区分收藏、查看、版本更新与人工复核记录；无宿主可靠证据时调用状态如实标记为“未知”。
+            </p>
+          </div>
 
           {reviewQueue.length === 0 ? (
-            <p style={{ margin: 0, fontSize: 14, color: "#475569" }}>
+            <p className="ag-secondary" style={{ margin: 0 }}>
               当前没有超过阈值待复核的资产。
             </p>
           ) : (
-            <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+            <div className="ag-stack-sm">
               {reviewQueue.map((item) => (
-                <div
-                  key={item.assetId}
-                  style={{
-                    border: "1px solid #e2e8f0",
-                    borderRadius: 8,
-                    padding: "12px 14px",
-                    display: "flex",
-                    justifyContent: "space-between",
-                    alignItems: "center",
-                    gap: 12,
-                  }}
-                >
-                  <div>
-                    <div style={{ fontWeight: 600, fontSize: 14 }}>
-                      {item.zhName ? `${item.zhName} (${item.skillName})` : item.skillName}
+                <div key={item.assetId} className="ag-subcard">
+                  <div className="ag-row-between">
+                    <div>
+                      <div style={{ fontWeight: 600, fontSize: 13.5 }}>
+                        {item.zhName ? `${item.zhName} (${item.skillName})` : item.skillName}
+                      </div>
+                      <div className="ag-muted" style={{ marginTop: 4 }}>
+                        距上次复核 {item.daysSinceLastActivity} 天 · 收藏:{" "}
+                        <span className="ag-mono">{item.collectedAt.slice(0, 10)}</span> · 最近查看:{" "}
+                        <span className="ag-mono">
+                          {item.lastViewedAt ? item.lastViewedAt.slice(0, 10) : "未查看"}
+                        </span>{" "}
+                        · 人工复核:{" "}
+                        <span className="ag-mono">
+                          {item.lastReviewedAt ? item.lastReviewedAt.slice(0, 10) : "未复核"}
+                        </span>{" "}
+                        ·{" "}
+                        <span>
+                          调用记录：
+                          {item.verifiedInvocationState === "unknown"
+                            ? "未知（无宿主实证）"
+                            : `已核实 (${item.lastVerifiedInvokedAt ?? ""})`}
+                        </span>
+                      </div>
                     </div>
-                    <div style={{ fontSize: 12, color: "#475569", marginTop: 4 }}>
-                      距上次复核 {item.daysSinceLastActivity} 天 · 收藏:{" "}
-                      {item.collectedAt.slice(0, 10)} · 最近查看:{" "}
-                      {item.lastViewedAt ? item.lastViewedAt.slice(0, 10) : "未查看"} · 人工复核:{" "}
-                      {item.lastReviewedAt ? item.lastReviewedAt.slice(0, 10) : "未复核"} ·{" "}
-                      <span>
-                        调用记录：
-                        {item.verifiedInvocationState === "unknown"
-                          ? "未知（无宿主实证）"
-                          : `已核实 (${item.lastVerifiedInvokedAt ?? ""})`}
-                      </span>
+
+                    <div className="ag-row">
+                      <button
+                        type="button"
+                        onClick={() => onOpenAssetInLibrary(item.assetId)}
+                        className="ag-btn ag-btn--sm"
+                      >
+                        查看详情
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void handleMarkReviewed(item.assetId)}
+                        className="ag-btn ag-btn--primary ag-btn--sm"
+                      >
+                        标记已复核
+                      </button>
                     </div>
-                  </div>
-                  <div style={{ display: "flex", gap: 8 }}>
-                    <button
-                      type="button"
-                      onClick={() => onOpenAssetInLibrary(item.assetId)}
-                      style={{
-                        padding: "6px 10px",
-                        borderRadius: 6,
-                        border: "1px solid #cbd5e1",
-                        backgroundColor: "#ffffff",
-                        cursor: "pointer",
-                        fontSize: 13,
-                      }}
-                    >
-                      查看详情
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => void handleMarkReviewed(item.assetId)}
-                      style={{
-                        padding: "6px 12px",
-                        borderRadius: 6,
-                        border: "none",
-                        backgroundColor: "#1d4ed8",
-                        color: "#ffffff",
-                        cursor: "pointer",
-                        fontSize: 13,
-                      }}
-                    >
-                      标记已复核
-                    </button>
                   </div>
                 </div>
               ))}

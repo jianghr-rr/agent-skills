@@ -10,6 +10,7 @@ import type {
   WorkflowStage,
 } from "@skill-studio/shared";
 import { type FormEvent, type ReactElement, useCallback, useEffect, useState } from "react";
+import { type SemanticBadgeTone, StatusBadge, StudioIcon } from "../components/StudioIcons";
 import { WorkflowStageBuilder } from "../components/WorkflowStageBuilder";
 
 interface EnrichedLibraryAssetItem {
@@ -116,32 +117,6 @@ export interface WorkflowsViewProps {
   readonly onNavigateToAgents: (assetId?: AssetId) => void;
 }
 
-const cardStyle = {
-  backgroundColor: "#ffffff",
-  border: "1px solid #e2e8f0",
-  borderRadius: 10,
-  padding: 18,
-  display: "flex",
-  flexDirection: "column" as const,
-  gap: 12,
-};
-
-const inputStyle = {
-  padding: "7px 10px",
-  borderRadius: 6,
-  border: "1px solid #cbd5e1",
-  fontSize: 13,
-};
-
-const btnStyle = {
-  padding: "7px 12px",
-  borderRadius: 6,
-  border: "1px solid #cbd5e1",
-  backgroundColor: "#ffffff",
-  cursor: "pointer",
-  fontSize: 13,
-};
-
 const SLOT_STATUS_LABELS: Readonly<Record<WorkflowSlotResolutionView["status"], string>> = {
   RESOLVED_BOUND: "已显式绑定本机资产",
   RESOLVED_SINGLE_CANDIDATE: "唯一匹配候选就绪",
@@ -150,40 +125,67 @@ const SLOT_STATUS_LABELS: Readonly<Record<WorkflowSlotResolutionView["status"], 
   BROKEN_BINDING: "绑定目标已失效",
 };
 
+const SLOT_STATUS_TONES: Readonly<Record<WorkflowSlotResolutionView["status"], SemanticBadgeTone>> =
+  {
+    RESOLVED_BOUND: "primary",
+    RESOLVED_SINGLE_CANDIDATE: "accent",
+    UNBOUND_AMBIGUOUS: "warning",
+    MISSING_DEPENDENCY: "danger",
+    BROKEN_BINDING: "danger",
+  };
+
+function renderColoredDiffLines(diffText: string): ReactElement[] {
+  const occurrence = new Map<string, number>();
+  return diffText.split("\n").map((line) => {
+    const count = (occurrence.get(line) ?? 0) + 1;
+    occurrence.set(line, count);
+    const key = `${count}:${line}`;
+    const isAdd = line.startsWith("+") && !line.startsWith("+++");
+    const isDel = line.startsWith("-") && !line.startsWith("---");
+    const isHunk = line.startsWith("@@");
+    const cls = isAdd
+      ? "ag-diff-line ag-diff-line--add"
+      : isDel
+        ? "ag-diff-line ag-diff-line--del"
+        : isHunk
+          ? "ag-diff-line ag-diff-line--hunk"
+          : "ag-diff-line";
+    return (
+      <div key={key} className={cls}>
+        {line}
+      </div>
+    );
+  });
+}
+
 export function WorkflowsView(props: WorkflowsViewProps): ReactElement {
   const { activeLibrary, onDataMutated, onNavigateToAgents } = props;
 
   const [allAssets, setAllAssets] = useState<AssetManifestEntry[]>([]);
   const [selectedWorkflowId, setSelectedWorkflowId] = useState<AssetId | null>(null);
 
-  // Create workflow form
   const [newName, setNewName] = useState("");
   const [newMode, setNewMode] = useState<"visual" | "handwritten">("visual");
   const [newDesc, setNewDesc] = useState("");
 
-  // Loaded workflow editing state
   const [doc, setDoc] = useState<WorkflowDocumentView | null>(null);
   const [editDescription, setEditDescription] = useState("");
   const [editSlots, setEditSlots] = useState<PortableDependencySlot[]>([]);
   const [editStages, setEditStages] = useState<WorkflowStage[]>([]);
   const [generatedSha, setGeneratedSha] = useState("");
 
-  // Add portable slot inputs
   const [slotKeyInput, setSlotKeyInput] = useState("");
   const [slotSkillInput, setSlotSkillInput] = useState("");
   const [slotHintInput, setSlotHintInput] = useState("");
 
-  // Binding dropdown selections per slotKey
   const [selectedCandidateBySlot, setSelectedCandidateBySlot] = useState<Record<string, AssetId>>(
     {},
   );
 
-  // DAG, compiled preview & external conflict state
   const [dagReport, setDagReport] = useState<WorkflowDagReportView | null>(null);
   const [preview, setPreview] = useState<WorkflowCompilePreviewView | null>(null);
   const [conflictModal, setConflictModal] = useState<ExternalConflictModalState | null>(null);
 
-  // Direct/indirect impact explorer
   const [impactTargetId, setImpactTargetId] = useState<AssetId | "">("");
   const [impactReport, setImpactReport] = useState<WorkflowImpactReportView | null>(null);
 
@@ -488,8 +490,8 @@ export function WorkflowsView(props: WorkflowsViewProps): ReactElement {
 
   if (!activeLibrary) {
     return (
-      <div style={cardStyle}>
-        <p style={{ margin: 0, color: "#475569" }}>
+      <div className="ag-card">
+        <p className="ag-secondary" style={{ margin: 0 }}>
           尚未激活本地个人资产库，请先在“概览”页创建或关联资产库后再编排组合工作流。
         </p>
       </div>
@@ -497,61 +499,37 @@ export function WorkflowsView(props: WorkflowsViewProps): ReactElement {
   }
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+    <div className="ag-stack">
       {errorMessage ? (
-        <div
-          role="alert"
-          style={{
-            padding: "10px 14px",
-            borderRadius: 8,
-            backgroundColor: "#fef2f2",
-            border: "1px solid #fecaca",
-            color: "#b91c1c",
-          }}
-        >
-          {errorMessage}
+        <div role="alert" className="ag-banner ag-banner--danger">
+          <span>{errorMessage}</span>
         </div>
       ) : null}
 
       {statusMessage ? (
-        <output
-          style={{
-            display: "block",
-            padding: "10px 14px",
-            borderRadius: 8,
-            backgroundColor: "#f0fdf4",
-            border: "1px solid #bbf7d0",
-            color: "#15803d",
-          }}
-        >
-          {statusMessage}
-        </output>
+        <output className="ag-banner ag-banner--success">{statusMessage}</output>
       ) : null}
 
-      {/* 1. Create & Select Composite Workflow */}
-      <section aria-label="组合工作流创建与切换" style={cardStyle}>
-        <h2 style={{ margin: 0, fontSize: 16 }}>新建或选择两层组合工作流</h2>
+      <section aria-label="组合工作流创建与切换" className="ag-card">
+        <h2 className="ag-section-title">新建或选择两层组合工作流</h2>
         <form
           onSubmit={(e) => void handleCreateWorkflow(e)}
-          style={{
-            display: "grid",
-            gridTemplateColumns: "1fr 180px 1.4fr auto",
-            gap: 8,
-            alignItems: "center",
-          }}
+          className="ag-row"
+          style={{ alignItems: "center" }}
         >
           <input
             aria-label="新工作流名称"
             placeholder="工作流名称 (如 feature-spec-flow)"
             value={newName}
             onChange={(e) => setNewName(e.target.value)}
-            style={inputStyle}
+            className="ag-input ag-mono"
+            style={{ width: 220 }}
           />
           <select
             aria-label="工作流创作模式"
             value={newMode}
             onChange={(e) => setNewMode(e.target.value as "visual" | "handwritten")}
-            style={{ ...inputStyle, backgroundColor: "#ffffff" }}
+            className="ag-select"
           >
             <option value="visual">可视化模式 (visual)</option>
             <option value="handwritten">手写模式 (handwritten)</option>
@@ -561,31 +539,24 @@ export function WorkflowsView(props: WorkflowsViewProps): ReactElement {
             placeholder="标准 Skill 触发与编排目标描述（建议 >= 20 字符）"
             value={newDesc}
             onChange={(e) => setNewDesc(e.target.value)}
-            style={inputStyle}
+            className="ag-input"
+            style={{ flex: 1, minWidth: 240 }}
           />
-          <button
-            type="submit"
-            disabled={!newName.trim()}
-            style={{
-              ...btnStyle,
-              backgroundColor: "#1d4ed8",
-              color: "#ffffff",
-              border: "none",
-            }}
-          >
-            新建组合工作流
+          <button type="submit" disabled={!newName.trim()} className="ag-btn ag-btn--primary">
+            <StudioIcon name="plus" size={14} />
+            <span>新建组合工作流</span>
           </button>
         </form>
 
         {compositeWorkflows.length > 0 ? (
-          <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
-            <label style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 13 }}>
-              <span>当前编辑工作流:</span>
+          <div className="ag-row-between" style={{ paddingTop: 4 }}>
+            <label className="ag-row">
+              <span className="ag-field__label">当前编辑工作流:</span>
               <select
                 aria-label="选择当前组合工作流"
                 value={selectedWorkflowId ?? ""}
                 onChange={(e) => setSelectedWorkflowId(e.target.value as AssetId)}
-                style={{ ...inputStyle, backgroundColor: "#ffffff" }}
+                className="ag-select ag-mono"
               >
                 {compositeWorkflows.map((wf) => (
                   <option key={wf.assetId} value={wf.assetId}>
@@ -599,57 +570,57 @@ export function WorkflowsView(props: WorkflowsViewProps): ReactElement {
               <button
                 type="button"
                 onClick={() => onNavigateToAgents(selectedWorkflowId)}
-                style={btnStyle}
+                className="ag-btn ag-btn--soft"
               >
                 前往宿主管理整套去重启用
               </button>
             ) : null}
           </div>
         ) : (
-          <p style={{ margin: 0, fontSize: 13, color: "#64748b" }}>
+          <p className="ag-muted" style={{ margin: 0 }}>
             当前资产库尚未创建组合工作流。
           </p>
         )}
       </section>
 
-      {/* 2. Active Workflow Authoring, Portable Slots, Explicit Local Binding & Compiled SKILL.md Preview */}
       {doc ? (
-        <section aria-label="工作流编排与依赖绑定面板" style={cardStyle}>
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+        <section aria-label="工作流编排与依赖绑定面板" className="ag-card">
+          <div className="ag-section-header">
             <div>
-              <h2 style={{ margin: 0, fontSize: 16 }}>
-                工作流编排：{doc.asset.skillName}（
-                {doc.authoringMode === "visual"
-                  ? "可视化模式 · workflow.spec.json 权威"
-                  : "手写模式 · SKILL.md 权威"}
-                ）
-              </h2>
+              <div className="ag-row">
+                <h2 className="ag-section-title">
+                  工作流编排：<code>{doc.asset.skillName}</code>
+                </h2>
+                <StatusBadge tone={doc.authoringMode === "visual" ? "primary" : "accent"}>
+                  {doc.authoringMode === "visual"
+                    ? "可视化模式 · workflow.spec.json 权威"
+                    : "手写模式 · SKILL.md 权威"}
+                </StatusBadge>
+              </div>
               {dagReport ? (
-                <div style={{ fontSize: 12, color: "#334155", marginTop: 4 }}>
-                  组合嵌套层级：<strong>{dagReport.compositeLayer} / 2 层</strong>（普通非组合 Skill
-                  计 0 层） · DAG 校验：
-                  <strong style={{ color: dagReport.valid ? "#15803d" : "#b91c1c" }}>
+                <div className="ag-row" style={{ marginTop: 6 }}>
+                  <span className="ag-muted">组合嵌套层级：</span>
+                  <StatusBadge tone="primary" mono>
+                    {dagReport.compositeLayer} / 2 层
+                  </StatusBadge>
+                  <span className="ag-muted">（普通非组合 Skill 计 0 层） · DAG 校验：</span>
+                  <StatusBadge tone={dagReport.valid ? "success" : "danger"}>
                     {dagReport.valid ? "通过（无环路 · 绑定完整）" : "待完善或存在冲突"}
-                  </strong>
+                  </StatusBadge>
                 </div>
               ) : null}
             </div>
 
-            <div style={{ display: "flex", gap: 8 }}>
+            <div className="ag-row">
               {doc.authoringMode === "visual" ? (
-                <button type="button" onClick={() => void handlePreviewDraft()} style={btnStyle}>
+                <button type="button" onClick={() => void handlePreviewDraft()} className="ag-btn">
                   刷新编译预览
                 </button>
               ) : null}
               <button
                 type="button"
                 onClick={() => void handleSaveWorkflow()}
-                style={{
-                  ...btnStyle,
-                  backgroundColor: "#0f766e",
-                  color: "#ffffff",
-                  border: "none",
-                }}
+                className="ag-btn ag-btn--accent"
               >
                 {doc.authoringMode === "visual" ? "保存并编译工作流" : "保存手写依赖清单"}
               </button>
@@ -657,22 +628,10 @@ export function WorkflowsView(props: WorkflowsViewProps): ReactElement {
           </div>
 
           {doc.hasExternalSkillMdDrift && preview?.conflictPlanDigest ? (
-            <div
-              role="alert"
-              style={{
-                padding: 12,
-                borderRadius: 8,
-                backgroundColor: "#fffbeb",
-                border: "1px solid #fcd34d",
-                color: "#92400e",
-                fontSize: 13,
-                display: "flex",
-                justifyContent: "space-between",
-                alignItems: "center",
-              }}
-            >
+            <div role="alert" className="ag-banner ag-banner--warning">
               <span>
-                检测到外部编辑器已修改 SKILL.md（磁盘 SHA-256 漂移），系统已自动暂停覆盖。
+                检测到外部编辑器已修改 <code>SKILL.md</code>（磁盘 SHA-256
+                漂移），系统已自动暂停覆盖。
               </span>
               <button
                 type="button"
@@ -685,64 +644,57 @@ export function WorkflowsView(props: WorkflowsViewProps): ReactElement {
                     planDigest: conflictPlanDigest,
                   });
                 }}
-                style={btnStyle}
+                className="ag-btn ag-btn--sm"
               >
                 查看差异并裁决冲突
               </button>
             </div>
           ) : null}
 
-          {/* Portable Dependency Slots & Explicit Local AssetId Binding */}
-          <div
-            style={{
-              border: "1px solid #e2e8f0",
-              borderRadius: 8,
-              padding: 14,
-              display: "flex",
-              flexDirection: "column",
-              gap: 10,
-            }}
-          >
-            <strong style={{ fontSize: 14 }}>
+          <div className="ag-subcard">
+            <strong style={{ fontSize: 13.5 }}>
               可移植依赖槽位声明与本机资产显式绑定（多同名候选禁止静默自动绑定）
             </strong>
 
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1.2fr auto", gap: 8 }}>
+            <div className="ag-row">
               <input
                 aria-label="新增槽位标识"
                 placeholder="槽位 slotKey (如 review)"
                 value={slotKeyInput}
                 onChange={(e) => setSlotKeyInput(e.target.value)}
-                style={inputStyle}
+                className="ag-input ag-mono"
+                style={{ width: 170 }}
               />
               <input
                 aria-label="期望依赖 Skill 名称"
                 placeholder="依赖 skillName (如 code-reviewer)"
                 value={slotSkillInput}
                 onChange={(e) => setSlotSkillInput(e.target.value)}
-                style={inputStyle}
+                className="ag-input ag-mono"
+                style={{ width: 220 }}
               />
               <input
                 aria-label="可移植来源提示"
                 placeholder="可选来源提示 URL (如 https://github.com/...)"
                 value={slotHintInput}
                 onChange={(e) => setSlotHintInput(e.target.value)}
-                style={inputStyle}
+                className="ag-input ag-mono"
+                style={{ flex: 1, minWidth: 200 }}
               />
               <button
                 type="button"
                 disabled={!slotKeyInput.trim() || !slotSkillInput.trim()}
                 onClick={handleAddPortableSlot}
-                style={btnStyle}
+                className="ag-btn"
               >
                 + 添加依赖槽位
               </button>
             </div>
 
             {editSlots.length === 0 ? (
-              <div style={{ fontSize: 12, color: "#64748b" }}>当前尚未声明外部依赖槽位。</div>
+              <div className="ag-muted">当前尚未声明外部依赖槽位。</div>
             ) : (
-              <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+              <div className="ag-stack-sm">
                 {editSlots.map((slot) => {
                   const persistedRes =
                     dagReport?.slotResolutions.find((r) => r.slotKey === slot.slotKey) ?? null;
@@ -753,72 +705,73 @@ export function WorkflowsView(props: WorkflowsViewProps): ReactElement {
                     <section
                       key={slot.slotKey}
                       aria-label={`依赖槽位行 ${slot.slotKey}`}
-                      style={{
-                        padding: 10,
-                        borderRadius: 6,
-                        backgroundColor: "#f8fafc",
-                        border: "1px solid #cbd5e1",
-                        display: "flex",
-                        justifyContent: "space-between",
-                        alignItems: "center",
-                        flexWrap: "wrap",
-                        gap: 8,
-                        fontSize: 13,
-                      }}
+                      className="ag-subcard"
                     >
-                      <div>
-                        <strong>{slot.slotKey}</strong> → 期望 Skill: <code>{slot.skillName}</code>
-                        <div style={{ fontSize: 12, color: "#475569", marginTop: 2 }}>
-                          状态：
-                          {persistedRes
-                            ? SLOT_STATUS_LABELS[persistedRes.status]
-                            : "草稿未保存（请先点击保存工作流后再绑定）"}
-                          {persistedRes?.resolvedAssetId
-                            ? ` · 当前生效: ${persistedRes.resolvedAssetId}`
-                            : ""}
+                      <div className="ag-row-between">
+                        <div>
+                          <div>
+                            <strong className="ag-mono">{slot.slotKey}</strong> → 期望 Skill:{" "}
+                            <code>{slot.skillName}</code>
+                          </div>
+                          <div className="ag-row" style={{ marginTop: 4 }}>
+                            {persistedRes ? (
+                              <StatusBadge tone={SLOT_STATUS_TONES[persistedRes.status]}>
+                                状态：{SLOT_STATUS_LABELS[persistedRes.status]}
+                              </StatusBadge>
+                            ) : (
+                              <StatusBadge tone="neutral">
+                                状态：草稿未保存（请先点击保存工作流后再绑定）
+                              </StatusBadge>
+                            )}
+                            {persistedRes?.resolvedAssetId ? (
+                              <span className="ag-muted ag-mono">
+                                当前生效: {persistedRes.resolvedAssetId}
+                              </span>
+                            ) : null}
+                          </div>
                         </div>
-                      </div>
 
-                      <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                        {matchingCandidates.length > 0 && persistedRes ? (
-                          <>
-                            <select
-                              aria-label={`绑定候选资产 ${slot.slotKey}`}
-                              value={
-                                selectedCandidateBySlot[slot.slotKey] ??
-                                matchingCandidates[0]?.assetId ??
-                                ""
-                              }
-                              onChange={(e) =>
-                                setSelectedCandidateBySlot((prev) => ({
-                                  ...prev,
-                                  [slot.slotKey]: e.target.value as AssetId,
-                                }))
-                              }
-                              style={{ ...inputStyle, backgroundColor: "#ffffff" }}
-                            >
-                              {matchingCandidates.map((cand) => (
-                                <option key={cand.assetId} value={cand.assetId}>
-                                  {cand.skillName} ({cand.kind} · {cand.assetId})
-                                </option>
-                              ))}
-                            </select>
-                            <button
-                              type="button"
-                              onClick={() => void handleBindSlot(slot.slotKey)}
-                              style={btnStyle}
-                            >
-                              显式绑定槽位 {slot.slotKey}
-                            </button>
-                          </>
-                        ) : null}
-                        <button
-                          type="button"
-                          onClick={() => handleRemovePortableSlot(slot.slotKey)}
-                          style={btnStyle}
-                        >
-                          移除槽位
-                        </button>
+                        <div className="ag-row">
+                          {matchingCandidates.length > 0 && persistedRes ? (
+                            <>
+                              <select
+                                aria-label={`绑定候选资产 ${slot.slotKey}`}
+                                value={
+                                  selectedCandidateBySlot[slot.slotKey] ??
+                                  matchingCandidates[0]?.assetId ??
+                                  ""
+                                }
+                                onChange={(e) =>
+                                  setSelectedCandidateBySlot((prev) => ({
+                                    ...prev,
+                                    [slot.slotKey]: e.target.value as AssetId,
+                                  }))
+                                }
+                                className="ag-select ag-mono"
+                              >
+                                {matchingCandidates.map((cand) => (
+                                  <option key={cand.assetId} value={cand.assetId}>
+                                    {cand.skillName} ({cand.kind} · {cand.assetId})
+                                  </option>
+                                ))}
+                              </select>
+                              <button
+                                type="button"
+                                onClick={() => void handleBindSlot(slot.slotKey)}
+                                className="ag-btn ag-btn--sm ag-btn--primary"
+                              >
+                                显式绑定槽位 {slot.slotKey}
+                              </button>
+                            </>
+                          ) : null}
+                          <button
+                            type="button"
+                            onClick={() => handleRemovePortableSlot(slot.slotKey)}
+                            className="ag-btn ag-btn--sm"
+                          >
+                            移除槽位
+                          </button>
+                        </div>
                       </div>
                     </section>
                   );
@@ -829,13 +782,13 @@ export function WorkflowsView(props: WorkflowsViewProps): ReactElement {
 
           {doc.authoringMode === "visual" ? (
             <>
-              <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 13 }}>
-                <span>工作流标准描述 (Frontmatter description)</span>
+              <label className="ag-field">
+                <span className="ag-field__label">工作流标准描述 (Frontmatter description)</span>
                 <input
                   aria-label="编辑工作流描述"
                   value={editDescription}
                   onChange={(e) => setEditDescription(e.target.value)}
-                  style={inputStyle}
+                  className="ag-input"
                 />
               </label>
 
@@ -845,47 +798,33 @@ export function WorkflowsView(props: WorkflowsViewProps): ReactElement {
                 onChange={setEditStages}
               />
 
-              <section
-                aria-label="标准 SKILL.md 编译预览"
-                style={{ display: "flex", flexDirection: "column", gap: 6 }}
-              >
-                <strong style={{ fontSize: 14 }}>标准可移植 SKILL.md 实时预览</strong>
-                <pre
-                  style={{
-                    margin: 0,
-                    padding: 12,
-                    borderRadius: 8,
-                    backgroundColor: "#0f172a",
-                    color: "#f8fafc",
-                    fontSize: 12,
-                    maxHeight: 260,
-                    overflowY: "auto",
-                    whiteSpace: "pre-wrap",
-                  }}
-                >
+              <section aria-label="标准 SKILL.md 编译预览" className="ag-stack-sm">
+                <strong style={{ fontSize: 13.5 }}>标准可移植 SKILL.md 实时预览</strong>
+                <pre className="ag-code-block">
                   {preview?.compiledMarkdown ?? doc.skillMdContent}
                 </pre>
               </section>
             </>
           ) : (
-            <div style={{ fontSize: 13, color: "#475569" }}>
-              当前工作流处于手写模式（handwritten），平台永不自动覆盖 <code>SKILL.md</code>
-              ；如需编辑正文请前往“技能库”内置 Markdown 编辑器或外部编辑器。
+            <div className="ag-banner ag-banner--neutral">
+              <span>
+                当前工作流处于手写模式（handwritten），平台永不自动覆盖 <code>SKILL.md</code>
+                ；如需编辑正文请前往“技能库”内置 Markdown 编辑器或外部编辑器。
+              </span>
             </div>
           )}
         </section>
       ) : null}
 
-      {/* 3. Direct & Indirect Dependency Impact Tree Explorer */}
-      <section aria-label="底层资产工作流影响树" style={cardStyle}>
-        <h2 style={{ margin: 0, fontSize: 16 }}>直接与间接工作流引用影响分析</h2>
-        <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13 }}>
-          <span>选择底层资产或子工作流:</span>
+      <section aria-label="底层资产工作流影响树" className="ag-card">
+        <h2 className="ag-section-title">直接与间接工作流引用影响分析</h2>
+        <label className="ag-row">
+          <span className="ag-field__label">选择底层资产或子工作流:</span>
           <select
             aria-label="选择资产查看工作流影响树"
             value={impactTargetId}
             onChange={(e) => setImpactTargetId(e.target.value as AssetId | "")}
-            style={{ ...inputStyle, backgroundColor: "#ffffff" }}
+            className="ag-select ag-mono"
           >
             <option value="">（请选择资产查看引用方）</option>
             {allAssets.map((a) => (
@@ -897,96 +836,62 @@ export function WorkflowsView(props: WorkflowsViewProps): ReactElement {
         </label>
 
         {impactReport ? (
-          <div style={{ fontSize: 13, display: "flex", flexDirection: "column", gap: 6 }}>
-            <div>
-              <strong>直接引用工作流（{impactReport.directReferrers.length} 项）：</strong>
-              {impactReport.directReferrers
-                .map((r) => `${r.workflowSkillName} [槽位: ${r.slotKey}]`)
-                .join("、") || "无"}
+          <div className="ag-grid-2">
+            <div className="ag-subcard">
+              <strong>直接引用工作流（{impactReport.directReferrers.length} 项）</strong>
+              <div className="ag-secondary ag-mono" style={{ fontSize: 12 }}>
+                {impactReport.directReferrers
+                  .map((r) => `${r.workflowSkillName} [槽位: ${r.slotKey}]`)
+                  .join("、") || "无"}
+              </div>
             </div>
-            <div>
-              <strong>间接引用工作流（{impactReport.indirectReferrers.length} 项）：</strong>
-              {impactReport.indirectReferrers
-                .map((r) => `${r.workflowSkillName} [经由 ${r.viaWorkflowSkillName ?? "子工作流"}]`)
-                .join("、") || "无"}
+            <div className="ag-subcard">
+              <strong>间接引用工作流（{impactReport.indirectReferrers.length} 项）</strong>
+              <div className="ag-secondary ag-mono" style={{ fontSize: 12 }}>
+                {impactReport.indirectReferrers
+                  .map(
+                    (r) => `${r.workflowSkillName} [经由 ${r.viaWorkflowSkillName ?? "子工作流"}]`,
+                  )
+                  .join("、") || "无"}
+              </div>
             </div>
           </div>
         ) : null}
       </section>
 
-      {/* 4. External Editor Hand-Edit Conflict Resolution Dialog */}
       {conflictModal ? (
         <div
           role="dialog"
           aria-modal="true"
           aria-label="外部编辑器修改冲突裁决"
-          style={{
-            position: "fixed",
-            inset: 0,
-            backgroundColor: "rgba(15, 23, 42, 0.5)",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            padding: 20,
-            zIndex: 60,
-          }}
+          className="ag-modal-backdrop"
         >
-          <div
-            style={{
-              backgroundColor: "#ffffff",
-              borderRadius: 10,
-              padding: 22,
-              maxWidth: 740,
-              width: "100%",
-              maxHeight: "85vh",
-              overflowY: "auto",
-              display: "flex",
-              flexDirection: "column",
-              gap: 12,
-            }}
-          >
-            <h3 style={{ margin: 0, fontSize: 18 }}>
-              检测到外部编辑器并发手改冲突（已暂停自动覆盖）
-            </h3>
-            <p style={{ margin: 0, fontSize: 13, color: "#475569" }}>
+          <div className="ag-modal ag-modal--lg">
+            <h3 className="ag-modal__title">检测到外部编辑器并发手改冲突（已暂停自动覆盖）</h3>
+            <p className="ag-secondary" style={{ margin: 0 }}>
               磁盘上的 <code>SKILL.md</code>{" "}
               摘要与上次可视化编译记录不一致。请审阅以下差异并显式选择处置方式：
             </p>
-            <pre
-              style={{
-                margin: 0,
-                padding: 12,
-                borderRadius: 8,
-                backgroundColor: "#f8fafc",
-                border: "1px solid #cbd5e1",
-                fontSize: 12,
-                maxHeight: 280,
-                overflowY: "auto",
-                whiteSpace: "pre-wrap",
-              }}
-            >
-              {conflictModal.diffText}
-            </pre>
-            <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
-              <button type="button" onClick={() => setConflictModal(null)} style={btnStyle}>
+            <div className="ag-diff-file">
+              <pre className="ag-diff-pre" style={{ maxHeight: 280, overflowY: "auto" }}>
+                {renderColoredDiffLines(conflictModal.diffText)}
+              </pre>
+            </div>
+            <div className="ag-modal__footer">
+              <button type="button" onClick={() => setConflictModal(null)} className="ag-btn">
                 暂不覆盖（保留现场）
               </button>
               <button
                 type="button"
                 onClick={() => void handleResolveConflict("adopt-external-handwritten")}
-                style={btnStyle}
+                className="ag-btn"
               >
                 采纳外部手改并转为手写模式
               </button>
               <button
                 type="button"
                 onClick={() => void handleResolveConflict("regenerate-from-spec")}
-                style={{
-                  ...btnStyle,
-                  backgroundColor: "#d97706",
-                  color: "#ffffff",
-                  border: "none",
-                }}
+                className="ag-btn ag-btn--warning"
               >
                 按可视化配置重新生成覆盖
               </button>

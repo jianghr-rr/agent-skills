@@ -1,5 +1,6 @@
 import type { RegisteredLibrary } from "@skill-studio/shared";
 import { type FormEvent, type ReactElement, useCallback, useEffect, useState } from "react";
+import { type SemanticBadgeTone, StatusBadge, StudioIcon } from "./StudioIcons";
 
 export interface GitChangedFileView {
   readonly path: string;
@@ -42,32 +43,6 @@ export interface GitSyncPanelProps {
   readonly onGitMutated?: () => Promise<void>;
 }
 
-const cardStyle = {
-  backgroundColor: "#ffffff",
-  border: "1px solid #e2e8f0",
-  borderRadius: 10,
-  padding: 18,
-  display: "flex",
-  flexDirection: "column" as const,
-  gap: 12,
-};
-
-const inputStyle = {
-  padding: "7px 10px",
-  borderRadius: 6,
-  border: "1px solid #cbd5e1",
-  fontSize: 13,
-};
-
-const btnStyle = {
-  padding: "7px 12px",
-  borderRadius: 6,
-  border: "1px solid #cbd5e1",
-  backgroundColor: "#ffffff",
-  cursor: "pointer",
-  fontSize: 13,
-};
-
 const CATEGORY_LABELS: Readonly<Record<GitChangedFileView["category"], string>> = {
   modified: "已修改",
   added: "新增已暂存",
@@ -76,6 +51,39 @@ const CATEGORY_LABELS: Readonly<Record<GitChangedFileView["category"], string>> 
   untracked: "未跟踪新文件",
   conflicted: "合并冲突",
 };
+
+const CATEGORY_TONES: Readonly<Record<GitChangedFileView["category"], SemanticBadgeTone>> = {
+  modified: "primary",
+  added: "success",
+  deleted: "danger",
+  renamed: "accent",
+  untracked: "neutral",
+  conflicted: "danger",
+};
+
+function renderGitDiffLines(diffText: string): ReactElement[] {
+  const occurrence = new Map<string, number>();
+  return diffText.split("\n").map((line) => {
+    const count = (occurrence.get(line) ?? 0) + 1;
+    occurrence.set(line, count);
+    const key = `${count}:${line}`;
+    const isAdd = line.startsWith("+") && !line.startsWith("+++");
+    const isDel = line.startsWith("-") && !line.startsWith("---");
+    const isHunk = line.startsWith("@@");
+    const cls = isAdd
+      ? "ag-diff-line ag-diff-line--add"
+      : isDel
+        ? "ag-diff-line ag-diff-line--del"
+        : isHunk
+          ? "ag-diff-line ag-diff-line--hunk"
+          : "ag-diff-line";
+    return (
+      <div key={key} className={cls}>
+        {line}
+      </div>
+    );
+  });
+}
 
 export function GitStatusBarBadge(props: {
   readonly activeLibrary: RegisteredLibrary | null;
@@ -107,23 +115,18 @@ export function GitStatusBarBadge(props: {
       : `Git ${status.branch ?? "HEAD"} · 变更 ${status.changedFiles.length} · ↑${status.ahead} ↓${status.behind}`;
   }
 
+  const isConflict = Boolean(status?.hasMergeConflict);
+
   return (
     <button
       type="button"
       data-testid="status-bar-git-badge"
       aria-label="状态栏 Git 同步状态"
       onClick={onOpenGitSettings}
-      style={{
-        padding: "5px 10px",
-        borderRadius: 999,
-        border: status?.hasMergeConflict ? "1px solid #fca5a5" : "1px solid #cbd5e1",
-        backgroundColor: status?.hasMergeConflict ? "#fef2f2" : "#f8fafc",
-        color: status?.hasMergeConflict ? "#b91c1c" : "#334155",
-        fontSize: 12,
-        cursor: "pointer",
-      }}
+      className={`ag-btn ag-btn--pill${isConflict ? " ag-btn--danger-outline" : ""}`}
     >
-      {label}
+      <StudioIcon name={isConflict ? "alert" : "git-branch"} size={13} />
+      <span className={status?.isGitRepo ? "ag-mono" : undefined}>{label}</span>
     </button>
   );
 }
@@ -247,7 +250,7 @@ export function GitSyncPanel(props: GitSyncPanelProps): ReactElement {
         setErrorBanner(resp.error?.message ?? "Git 推送失败");
         return;
       }
-      setStatusBanner(`已推送本地提交至远端仓库`);
+      setStatusBanner("已推送本地提交至远端仓库");
       await onGitMutated?.();
     } finally {
       setBusy(false);
@@ -255,11 +258,11 @@ export function GitSyncPanel(props: GitSyncPanelProps): ReactElement {
   }
 
   return (
-    <section aria-label="可选受控 Git 同步助手" style={cardStyle}>
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+    <section aria-label="可选受控 Git 同步助手" className="ag-card">
+      <div className="ag-section-header">
         <div>
-          <h2 style={{ margin: 0, fontSize: 16 }}>可选受控 Git 同步助手</h2>
-          <p style={{ margin: 0, fontSize: 13, color: "#475569" }}>
+          <h2 className="ag-section-title">可选受控 Git 同步助手</h2>
+          <p className="ag-section-subtitle">
             更新第三方 Skill 绝不自动提交
             Git；仅针对您主动勾选的文件执行提交，遇复杂合并冲突立即停机保护现场。
           </p>
@@ -268,29 +271,25 @@ export function GitSyncPanel(props: GitSyncPanelProps): ReactElement {
           type="button"
           disabled={!activeLibrary || busy}
           onClick={() => void loadGitStatus()}
-          style={btnStyle}
+          className="ag-btn ag-btn--sm"
         >
-          刷新 Git 状态
+          <StudioIcon name="refresh" size={13} />
+          <span>刷新 Git 状态</span>
         </button>
       </div>
 
       {!activeLibrary ? (
-        <div style={{ fontSize: 13, color: "#64748b" }}>尚未激活本地资产库。</div>
+        <div className="ag-muted">尚未激活本地资产库。</div>
       ) : !status?.isGitRepo ? (
         <div
           role="note"
           aria-label="非 Git 普通目录兼容说明"
-          style={{
-            padding: "10px 12px",
-            borderRadius: 8,
-            backgroundColor: "#f8fafc",
-            border: "1px solid #e2e8f0",
-            fontSize: 13,
-            color: "#334155",
-          }}
+          className="ag-banner ag-banner--neutral"
         >
-          当前活动资产库位于普通非 Git 目录（{activeLibrary.rootPath}），无需配置或初始化 Git
-          即可无感使用全部核心管理与离线备份能力。
+          <span>
+            当前活动资产库位于普通非 Git 目录（<code>{activeLibrary.rootPath}</code>
+            ），无需配置或初始化 Git 即可无感使用全部核心管理与离线备份能力。
+          </span>
         </div>
       ) : (
         <>
@@ -298,17 +297,7 @@ export function GitSyncPanel(props: GitSyncPanelProps): ReactElement {
             <div
               role="alert"
               aria-label="Git 合并冲突安全停机提示"
-              style={{
-                padding: 14,
-                borderRadius: 8,
-                backgroundColor: "#fef2f2",
-                border: "1px solid #fca5a5",
-                color: "#991b1b",
-                fontSize: 13,
-                display: "flex",
-                flexDirection: "column",
-                gap: 6,
-              }}
+              className="ag-banner ag-banner--danger ag-banner--stack"
             >
               <strong>检测到复杂 Git 合并冲突 · 已立即安全停机</strong>
               <div>
@@ -316,111 +305,80 @@ export function GitSyncPanel(props: GitSyncPanelProps): ReactElement {
                 工具（命令行 <code>git</code>、VS Code 等）解决冲突后再点击“刷新 Git 状态”。
               </div>
               {status.conflictFiles.length > 0 ? (
-                <div>冲突文件：{status.conflictFiles.join("、")}</div>
+                <div>
+                  冲突文件：<code>{status.conflictFiles.join("、")}</code>
+                </div>
               ) : null}
             </div>
           ) : null}
 
           {errorBanner ? (
-            <div
-              role="alert"
-              style={{
-                padding: "10px 12px",
-                borderRadius: 8,
-                backgroundColor: "#fef2f2",
-                border: "1px solid #fecaca",
-                color: "#b91c1c",
-                fontSize: 13,
-              }}
-            >
-              {errorBanner}
+            <div role="alert" className="ag-banner ag-banner--danger">
+              <span>{errorBanner}</span>
             </div>
           ) : null}
 
           {statusBanner ? (
-            <output
-              style={{
-                display: "block",
-                padding: "10px 12px",
-                borderRadius: 8,
-                backgroundColor: "#f0fdf4",
-                border: "1px solid #bbf7d0",
-                color: "#15803d",
-                fontSize: 13,
-              }}
-            >
-              {statusBanner}
-            </output>
+            <output className="ag-banner ag-banner--success">{statusBanner}</output>
           ) : null}
 
-          <div
-            style={{
-              display: "flex",
-              justifyContent: "space-between",
-              alignItems: "center",
-              flexWrap: "wrap",
-              gap: 10,
-              padding: "10px 12px",
-              borderRadius: 8,
-              backgroundColor: "#f8fafc",
-              border: "1px solid #e2e8f0",
-              fontSize: 13,
-            }}
-          >
-            <div>
-              当前分支：<strong>{status.branch ?? "游离 HEAD"}</strong>
-              {status.remoteUrl ? ` · 远端：${status.remoteUrl}` : " · 尚未配置 origin 远端"} ·
-              待推送提交（领先）：<strong>{status.ahead}</strong> · 待拉取提交（落后）：
-              <strong>{status.behind}</strong>
-            </div>
-            <div style={{ display: "flex", gap: 8 }}>
-              <button
-                type="button"
-                disabled={busy || status.hasMergeConflict}
-                onClick={() => void handlePull()}
-                style={btnStyle}
-              >
-                拉取远端更新 (Git Pull)
-              </button>
-              <button
-                type="button"
-                disabled={busy || status.hasMergeConflict || !status.remoteUrl}
-                onClick={() => void handlePush()}
-                style={{
-                  ...btnStyle,
-                  backgroundColor: "#1d4ed8",
-                  color: "#ffffff",
-                  border: "none",
-                }}
-              >
-                推送本地提交 (Git Push)
-              </button>
+          <div className="ag-subcard">
+            <div className="ag-row-between">
+              <div className="ag-secondary">
+                当前分支：<code>{status.branch ?? "游离 HEAD"}</code>
+                {status.remoteUrl ? (
+                  <>
+                    {" · 远端："}
+                    <code>{status.remoteUrl}</code>
+                  </>
+                ) : (
+                  " · 尚未配置 origin 远端"
+                )}
+                {" · 待推送提交（领先）："}
+                <strong>{status.ahead}</strong>
+                {" · 待拉取提交（落后）："}
+                <strong>{status.behind}</strong>
+              </div>
+              <div className="ag-row">
+                <button
+                  type="button"
+                  disabled={busy || status.hasMergeConflict}
+                  onClick={() => void handlePull()}
+                  className="ag-btn ag-btn--sm"
+                >
+                  拉取远端更新 (Git Pull)
+                </button>
+                <button
+                  type="button"
+                  disabled={busy || status.hasMergeConflict || !status.remoteUrl}
+                  onClick={() => void handlePush()}
+                  className="ag-btn ag-btn--primary ag-btn--sm"
+                >
+                  推送本地提交 (Git Push)
+                </button>
+              </div>
             </div>
           </div>
 
-          {/* Changed Files Checklist */}
-          <section
-            aria-label="Git 变更文件列表"
-            style={{ display: "flex", flexDirection: "column", gap: 8 }}
-          >
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-              <strong style={{ fontSize: 14 }}>
+          <section aria-label="Git 变更文件列表" className="ag-stack-sm">
+            <div className="ag-row-between">
+              <strong style={{ fontSize: 13.5 }}>
                 工作区变更文件（共 {status.changedFiles.length} 项 · 已勾选 {selectedFiles.length}{" "}
                 项）
               </strong>
               {status.changedFiles.length > 0 ? (
-                <div style={{ display: "flex", gap: 6 }}>
+                <div className="ag-row">
                   <button
                     type="button"
                     onClick={() => setSelectedFiles(status.changedFiles.map((f) => f.path))}
-                    style={{ ...btnStyle, padding: "4px 9px", fontSize: 12 }}
+                    className="ag-btn ag-btn--sm"
                   >
                     全选变更
                   </button>
                   <button
                     type="button"
                     onClick={() => setSelectedFiles([])}
-                    style={{ ...btnStyle, padding: "4px 9px", fontSize: 12 }}
+                    className="ag-btn ag-btn--sm"
                   >
                     清空勾选
                   </button>
@@ -429,47 +387,42 @@ export function GitSyncPanel(props: GitSyncPanelProps): ReactElement {
             </div>
 
             {status.changedFiles.length === 0 ? (
-              <div style={{ fontSize: 13, color: "#15803d" }}>工作区干净，无未提交变更文件。</div>
+              <div style={{ fontSize: 13, color: "var(--ag-success)" }}>
+                工作区干净，无未提交变更文件。
+              </div>
             ) : (
-              <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+              <div className="ag-stack-sm">
                 {status.changedFiles.map((file) => {
                   const checked = selectedFiles.includes(file.path);
                   return (
                     <div
                       key={file.path}
-                      style={{
-                        display: "flex",
-                        justifyContent: "space-between",
-                        alignItems: "center",
-                        padding: "8px 10px",
-                        borderRadius: 6,
-                        border: "1px solid #e2e8f0",
-                        backgroundColor: checked ? "#eff6ff" : "#ffffff",
-                        fontSize: 13,
-                      }}
+                      className={`ag-subcard${checked ? " ag-subcard--selected" : ""}`}
                     >
-                      <label style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                        <input
-                          type="checkbox"
-                          aria-label={`勾选提交文件 ${file.path}`}
-                          disabled={status.hasMergeConflict}
-                          checked={checked}
-                          onChange={() => toggleFileSelection(file.path)}
-                        />
-                        <code>{file.path}</code>
-                        <span style={{ fontSize: 12, color: "#64748b" }}>
-                          ({CATEGORY_LABELS[file.category]})
-                        </span>
-                      </label>
+                      <div className="ag-row-between">
+                        <label className="ag-checkbox-label">
+                          <input
+                            type="checkbox"
+                            aria-label={`勾选提交文件 ${file.path}`}
+                            disabled={status.hasMergeConflict}
+                            checked={checked}
+                            onChange={() => toggleFileSelection(file.path)}
+                          />
+                          <code>{file.path}</code>
+                          <StatusBadge tone={CATEGORY_TONES[file.category]}>
+                            {CATEGORY_LABELS[file.category]}
+                          </StatusBadge>
+                        </label>
 
-                      <button
-                        type="button"
-                        aria-label={`查看文件差异 ${file.path}`}
-                        onClick={() => void handleInspectFileDiff(file.path)}
-                        style={{ ...btnStyle, padding: "4px 10px", fontSize: 12 }}
-                      >
-                        查看差异
-                      </button>
+                        <button
+                          type="button"
+                          aria-label={`查看文件差异 ${file.path}`}
+                          onClick={() => void handleInspectFileDiff(file.path)}
+                          className="ag-btn ag-btn--sm"
+                        >
+                          查看差异
+                        </button>
+                      </div>
                     </div>
                   );
                 })}
@@ -478,51 +431,34 @@ export function GitSyncPanel(props: GitSyncPanelProps): ReactElement {
           </section>
 
           {previewDiffFile ? (
-            <section
-              aria-label="Git 文件差异预览"
-              style={{ display: "flex", flexDirection: "column", gap: 6 }}
-            >
-              <div
-                style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}
-              >
-                <strong style={{ fontSize: 13 }}>差异预览：{previewDiffFile}</strong>
+            <section aria-label="Git 文件差异预览" className="ag-diff-file">
+              <div className="ag-diff-file__header">
+                <strong>
+                  差异预览：<code>{previewDiffFile}</code>
+                </strong>
                 <button
                   type="button"
                   onClick={() => setPreviewDiffFile(null)}
-                  style={{ ...btnStyle, padding: "3px 8px", fontSize: 12 }}
+                  className="ag-btn ag-btn--sm"
                 >
                   关闭差异
                 </button>
               </div>
-              <pre
-                style={{
-                  margin: 0,
-                  padding: 12,
-                  borderRadius: 8,
-                  backgroundColor: "#0f172a",
-                  color: "#f8fafc",
-                  fontSize: 12,
-                  maxHeight: 220,
-                  overflowY: "auto",
-                  whiteSpace: "pre-wrap",
-                }}
-              >
-                {previewDiffText}
+              <pre className="ag-diff-pre" style={{ maxHeight: 220, overflowY: "auto" }}>
+                {renderGitDiffLines(previewDiffText)}
               </pre>
             </section>
           ) : null}
 
-          <form
-            onSubmit={(e) => void handleCommitSelected(e)}
-            style={{ display: "flex", gap: 8, alignItems: "center" }}
-          >
+          <form onSubmit={(e) => void handleCommitSelected(e)} className="ag-row">
             <input
               aria-label="Git 提交说明"
               placeholder="输入提交说明（如 feat(skills): 更新自研技能）"
               value={commitMessage}
               onChange={(e) => setCommitMessage(e.target.value)}
               disabled={busy || status.hasMergeConflict}
-              style={{ ...inputStyle, flex: 1 }}
+              className="ag-input"
+              style={{ flex: 1, minWidth: 240 }}
             />
             <button
               type="submit"
@@ -532,12 +468,7 @@ export function GitSyncPanel(props: GitSyncPanelProps): ReactElement {
                 selectedFiles.length === 0 ||
                 commitMessage.trim().length === 0
               }
-              style={{
-                ...btnStyle,
-                backgroundColor: "#0f766e",
-                color: "#ffffff",
-                border: "none",
-              }}
+              className="ag-btn ag-btn--accent"
             >
               提交所选文件 ({selectedFiles.length})
             </button>
