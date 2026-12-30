@@ -3,7 +3,11 @@ node_modules/
 
 # Build & test outputs
 dist/
+out/
+release/
 coverage/
+test-results/
+playwright-report/
 *.tsbuildinfo
 
 # Spec Kit local environment
