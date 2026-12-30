@@ -283,10 +283,13 @@ export function scanInstallations(
             ownership = "broken-external-symlink";
           }
         }
-      } else {
-        // Real directory (or regular file) in host skills directory
+      } else if (stat.isDirectory()) {
+        // Real skill directory in host skills directory
         ownership = "external-directory";
         resolvedRealPath = fs.realpathSync(installPath);
+      } else {
+        // Top-level loose regular file (e.g. ROUTING.md / README.md) is not a skill directory (FR-003)
+        continue;
       }
 
       if (dirSpec.scope === "global" && installState === "installed") {

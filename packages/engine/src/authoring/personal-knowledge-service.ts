@@ -4,6 +4,7 @@ import {
   type AssetId,
   type AssetKind,
   type AssetManifestEntry,
+  type AssetStructuredOverview,
   type HostEnablementEvaluation,
   type LibraryId,
   type PersonalMetadata,
@@ -32,6 +33,7 @@ import {
 } from "../storage/library-manifest-store.js";
 import { listLibraries } from "../storage/library-service.js";
 import { computeTransitiveWorkflowReferrers } from "../workflows/workflow-impact-service.js";
+import { buildAssetStructuredOverview } from "./editor-service.js";
 
 export const DEFAULT_REVIEW_THRESHOLD_DAYS = 30;
 const MS_PER_DAY = 24 * 60 * 60 * 1000;
@@ -59,6 +61,7 @@ export interface ReverseWorkflowReference {
 export interface EnrichedAssetDetail extends EnrichedLibraryAsset {
   readonly activeEnablements: HostEnablementEvaluation[];
   readonly referencedByWorkflows: ReverseWorkflowReference[];
+  readonly overview: AssetStructuredOverview;
 }
 
 export type ReviewReason = "stale-unreviewed" | "collected-never-enabled" | "upstream-updated";
@@ -281,12 +284,18 @@ export function getLibraryAssetDetail(
     entry.assetId,
   );
 
+  const overview = buildAssetStructuredOverview(ctx, {
+    assetId: entry.assetId,
+    ...(personalMeta.purposeSummary ? { personalSummary: personalMeta.purposeSummary } : {}),
+  });
+
   return {
     asset: entry,
     personalMeta,
     reviewRecord,
     activeEnablements,
     referencedByWorkflows,
+    overview,
   };
 }
 

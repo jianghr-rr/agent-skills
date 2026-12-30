@@ -7,6 +7,7 @@ import {
 import { type ReactElement, useCallback, useEffect, useState } from "react";
 import { ExternalInstallationsPanel } from "../components/ExternalAdoptModal";
 import { StatusBadge, StudioIcon } from "../components/StudioIcons";
+import { TechnicalDetailsDisclosure } from "../components/TechnicalDetailsDisclosure";
 
 interface HealthDiagnosticReportView {
   readonly activeLibraryId: string | null;
@@ -21,31 +22,31 @@ interface HealthDiagnosticReportView {
 const CATEGORY_METADATA: Readonly<Partial<Record<string, { title: string; subtitle: string }>>> = {
   "stale-managed-symlink": {
     title: "1. 失效受管链接",
-    subtitle: "指向受管存储或已登记资产库的目标已丢失的悬空软链接",
+    subtitle: "技能库里对应技能已被移除或移动，遗留在工具目录中的失效快捷连接",
   },
   "broken-external-symlink": {
     title: "2. 失效外部链接",
-    subtitle: "未接管外部工具遗留的悬空软链接（严禁自动删除）",
+    subtitle: "其他工具早期留下的原文件已丢失快捷连接（默认绝不自动删除）",
   },
   "external-directory-symlink-conflict": {
-    title: "3. 外部实体目录与链接冲突",
-    subtitle: "同一 Skill 存在未接管实体目录与受管资产或软链接的安装冲突",
+    title: "3. 原有文件夹与技能库同名冲突",
+    subtitle: "工具目录里已有同名实体文件夹，会阻挡技能库版本正常开启",
   },
   "duplicate-physical-copies": {
-    title: "4. 多宿主重复物理副本",
-    subtitle: "多个宿主目录中存在同名独立物理拷贝，易产生内容漂移",
+    title: "4. 多个工具重复拷贝",
+    subtitle: "不同工具目录里各放了一份同名文件夹副本，改了一处另一处容易漏改",
   },
   "host-precedence-shadowing": {
     title: "5. 已知宿主优先级同名遮蔽",
-    subtitle: "高优先级全局宿主目录遮蔽共享目录中的同名 Skill",
+    subtitle: "工具专属目录与共用目录同时存在同名技能，高优先级版本遮住了另一个版本",
   },
   "missing-or-conflicting-dependency": {
-    title: "6. 缺失依赖与同名依赖冲突",
-    subtitle: "组合工作流存在未入库依赖、多候选未显式绑定或同名争夺",
+    title: "6. 工作流缺少子技能或同名待选",
+    subtitle: "组合工作流引用了尚未加入技能库的子技能，或存在多个同名版本需指定",
   },
   "skill-security-or-integrity-risk": {
-    title: "7. 技能安全与完整性风险",
-    subtitle: "受管或外部技能存在安全审计风险、摘要漂移或边界异常",
+    title: "7. 技能内容安全与完整性提醒",
+    subtitle: "技能内包含已标记的高风险脚本/密钥线索，或文件内容被外部意外改动",
   },
 };
 
@@ -67,7 +68,7 @@ export function DoctorView(props: DoctorViewProps): ReactElement {
     if (resp.ok && resp.data) {
       setReport(resp.data);
     } else {
-      setError(resp.error?.message ?? "运行环境健康检查失败");
+      setError(resp.error?.message ?? "运行健康检查失败");
     }
   }, []);
 
@@ -86,9 +87,9 @@ export function DoctorView(props: DoctorViewProps): ReactElement {
         <div className="ag-row" style={{ gap: 10 }}>
           <StudioIcon name="shield" size={16} />
           <span>
-            <strong>默认只读诊断模式：</strong>
-            巡检全程零文件修改，对归属不明或未接管的外部对象绝不执行自动清理。
-            {report ? `（共检出 ${report.totalIssues} 项异常）` : ""}
+            <strong>安全只读检查：</strong>
+            全程只帮您排查问题、不会自动删改任何文件；对于电脑里原有的外部技能也绝不擅自清理。
+            {report ? `（共发现 ${report.totalIssues} 项待留意提醒）` : ""}
           </span>
         </div>
         <button type="button" onClick={() => void loadDoctor()} className="ag-btn ag-btn--sm">
@@ -108,7 +109,7 @@ export function DoctorView(props: DoctorViewProps): ReactElement {
           {DOCTOR_ISSUE_CATEGORIES.map((category, idx) => {
             const meta = CATEGORY_METADATA[category] ?? {
               title: `${idx + 1}. ${category}`,
-              subtitle: "环境健康诊断分类",
+              subtitle: "环境健康检查项",
             };
             const items = report.byCategory[category] ?? [];
             return (
@@ -122,17 +123,32 @@ export function DoctorView(props: DoctorViewProps): ReactElement {
                 <div className="ag-muted">{meta.subtitle}</div>
 
                 {items.length === 0 ? (
-                  <div style={{ fontSize: 12.5, color: "var(--ag-success)" }}>未发现此类异常</div>
+                  <div style={{ fontSize: 12.5, color: "var(--ag-success)" }}>一切正常</div>
                 ) : (
                   <ul style={{ margin: "2px 0 0", paddingLeft: 18, fontSize: 12.5 }}>
                     {items.map((issue) => (
-                      <li key={issue.issueId} style={{ marginBottom: 8 }}>
+                      <li key={issue.issueId} style={{ marginBottom: 10 }}>
                         <div>
                           <strong className="ag-mono">{issue.skillName}</strong>：{issue.summary}
                         </div>
                         <div className="ag-secondary" style={{ fontSize: 12, marginTop: 2 }}>
-                          建议处置：{issue.remediationHint}
+                          处理建议：{issue.remediationHint}
                         </div>
+                        {issue.affectedPaths.length > 0 || issue.assetId ? (
+                          <div style={{ marginTop: 4 }}>
+                            <TechnicalDetailsDisclosure
+                              items={[
+                                ...issue.affectedPaths.map((p, pIdx) => ({
+                                  label: `涉及位置 ${pIdx + 1}`,
+                                  value: p,
+                                })),
+                                ...(issue.assetId
+                                  ? [{ label: "关联技能编号", value: issue.assetId }]
+                                  : []),
+                              ]}
+                            />
+                          </div>
+                        ) : null}
                       </li>
                     ))}
                   </ul>

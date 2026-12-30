@@ -52,7 +52,7 @@ test.describe("Skill Studio Desktop E2E-01 & E2E-07 (Isolated Sandbox)", () => {
       const window = await electronApp.firstWindow();
       await expect(
         window.getByRole("heading", {
-          name: "欢迎使用 Skill Studio — 创建或关联本地个人资产库",
+          name: "欢迎使用 Skill Studio — 创建或打开您的本地技能库",
         }),
       ).toBeVisible();
       const coldStartInteractiveMs = performance.now() - coldStartBeginMs;
@@ -74,9 +74,9 @@ test.describe("Skill Studio Desktop E2E-01 & E2E-07 (Isolated Sandbox)", () => {
       await window.getByRole("button", { name: "扫描全机宿主" }).click();
       const scanTable = window.getByRole("table", { name: "宿主扫描归属结果表" });
       await expect(scanTable).toContainText("ext-real-tool");
-      await expect(scanTable).toContainText("外部实体目录（未接管）");
+      await expect(scanTable).toContainText("电脑原有文件夹（未纳管）");
       await expect(scanTable).toContainText("ext-linked-tool");
-      await expect(scanTable).toContainText("外部软链接（未接管）");
+      await expect(scanTable).toContainText("电脑原有快捷连接（未纳管）");
       await expect(scanTable).toContainText("未知");
 
       // Verify 0 mtime / inode modifications on pre-existing external installations
@@ -208,7 +208,7 @@ test.describe("Skill Studio Desktop E2E-01 & E2E-07 (Isolated Sandbox)", () => {
       // Switching active library resets stale asset detail drawer cleanly without error alerts
       await window
         .getByLabel("切换当前活动资产库")
-        .selectOption({ label: "备用第二技能库 (本地目录)" });
+        .selectOption({ label: "备用第二技能库 (本地文件夹)" });
       await expect(
         window.getByRole("complementary", { name: "资产详情与个人知识抽屉" }),
       ).toHaveCount(0);

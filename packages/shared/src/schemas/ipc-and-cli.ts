@@ -1,10 +1,11 @@
 import { z } from "zod";
 import { StudioErrorPayloadSchema } from "../errors.js";
-import { AssetIdSchema, LibraryIdSchema, SourceIdSchema } from "../ids.js";
+import { AssetIdSchema, LibraryIdSchema, PresetIdSchema, SourceIdSchema } from "../ids.js";
 import {
   AssetKindSchema,
   HostIdSchema,
   HostScopeSchema,
+  NativeTemplateIdSchema,
   Sha256HexSchema,
   SkillNameSchema,
   UpdatePolicySchema,
@@ -58,6 +59,27 @@ export const IpcPickDirectoryRequestSchema = z
     title: z.string().optional(),
     defaultPath: z.string().optional(),
     allowCreate: z.boolean().default(true),
+  })
+  .optional();
+
+export const IpcFileFilterSchema = z.object({
+  name: z.string().min(1),
+  extensions: z.array(z.string().min(1)).min(1),
+});
+
+export const IpcPickFileRequestSchema = z
+  .object({
+    title: z.string().optional(),
+    defaultPath: z.string().optional(),
+    filters: z.array(IpcFileFilterSchema).optional(),
+  })
+  .optional();
+
+export const IpcSaveFileRequestSchema = z
+  .object({
+    title: z.string().optional(),
+    defaultPath: z.string().optional(),
+    filters: z.array(IpcFileFilterSchema).optional(),
   })
   .optional();
 
@@ -130,6 +152,7 @@ const CollectSelectionShape = {
   sourceIdOrLocator: z.string().trim().min(1),
   skillNames: z.array(SkillNameSchema).default([]),
   skillSubPaths: z.array(z.string().trim().min(1)).default([]),
+  acknowledgeSecurityRisks: z.boolean().default(false),
 };
 
 function requireCollectSelection(
@@ -180,10 +203,12 @@ export const IpcRollbackExecuteRequestSchema = PlanDigestGuardSchema.extend({
 
 export const IpcExternalPlanAdoptRequestSchema = z.object({
   installPath: z.string().trim().min(1),
+  acknowledgeSecurityRisks: z.boolean().default(false),
 });
 
 export const IpcExternalExecuteAdoptRequestSchema = PlanDigestGuardSchema.extend({
   installPath: z.string().trim().min(1),
+  acknowledgeSecurityRisks: z.boolean().default(false),
 });
 
 export const IpcBackupPlanRestoreRequestSchema = z.object({
@@ -346,12 +371,14 @@ export const IpcAssetCreateNativeRequestSchema = z.object({
   kind: z.enum(["native", "composite"]).default("native"),
   authoringMode: z.enum(["handwritten", "visual"]).default("handwritten"),
   description: z.string().trim().min(1).max(1024).optional(),
+  templateId: NativeTemplateIdSchema.optional(),
 });
 
 export const IpcSnapshotPublishRequestSchema = z.object({
   assetId: AssetIdSchema,
   versionLabel: z.string().trim().min(1).max(64).optional(),
   note: z.string().optional(),
+  allowCompatWarnings: z.boolean().default(false),
 });
 
 export const IpcSnapshotListRequestSchema = z.object({
@@ -422,7 +449,81 @@ export const IpcExternalCheckUpstreamReadonlyRequestSchema = z.object({
 export const IpcExternalImportCopyRequestSchema = z.object({
   installPath: z.string().trim().min(1),
   skillName: SkillNameSchema.optional(),
+  acknowledgeSecurityRisks: z.boolean().default(false),
 });
+
+// Feature 023: Audit, Draft File-Tree CRUD, Portable Presets, Share/Import & Companion Assistant IPC Schemas
+export const IpcAuditRunRequestSchema = z
+  .object({
+    assetId: AssetIdSchema.optional(),
+    externalInstallPath: z.string().trim().min(1).optional(),
+  })
+  .optional();
+
+export const IpcEditorCreateEntryRequestSchema = z.object({
+  assetId: AssetIdSchema,
+  relativePath: z.string().trim().min(1),
+  entryType: z.enum(["file", "directory"]),
+  content: z.string().optional(),
+});
+
+export const IpcEditorRenameEntryRequestSchema = z.object({
+  assetId: AssetIdSchema,
+  fromRelativePath: z.string().trim().min(1),
+  toRelativePath: z.string().trim().min(1),
+});
+
+export const IpcEditorDeleteEntryRequestSchema = z.object({
+  assetId: AssetIdSchema,
+  relativePath: z.string().trim().min(1),
+});
+
+export const IpcPresetSaveRequestSchema = z.object({
+  presetId: PresetIdSchema.optional(),
+  name: z.string().trim().min(1).max(80),
+  description: z.string().trim().max(240).optional(),
+  assetIds: z.array(AssetIdSchema).min(1).max(100),
+});
+
+export const IpcPresetDeleteRequestSchema = z.object({
+  presetId: PresetIdSchema,
+});
+
+export const IpcPresetPlanEnablementRequestSchema = z.object({
+  action: z.enum(["enable", "disable"]),
+  presetId: PresetIdSchema,
+  targets: z.array(HostIdSchema).min(1),
+  scope: HostScopeSchema.default("global"),
+  projectDir: z.string().optional(),
+  mode: z.enum(["stable", "dev"]).default("stable"),
+  allowSwitchConflict: z.boolean().default(false),
+});
+
+export const IpcPresetExecuteEnablementRequestSchema =
+  IpcPresetPlanEnablementRequestSchema.merge(PlanDigestGuardSchema);
+
+export const IpcShareExportZipRequestSchema = z
+  .object({
+    outputZipPath: z.string().trim().min(1),
+    assetIds: z.array(AssetIdSchema).optional(),
+    presetId: PresetIdSchema.optional(),
+  })
+  .refine(
+    (val) => Boolean((val.assetIds && val.assetIds.length > 0) || val.presetId),
+    "导出分享压缩包至少需要指定 assetIds 或 presetId",
+  );
+
+const ShareImportShape = {
+  sourcePath: z.string().trim().min(1),
+  skillNames: z.array(SkillNameSchema).optional(),
+  acknowledgeSecurityRisks: z.boolean().default(false),
+};
+
+export const IpcSharePlanImportRequestSchema = z.object(ShareImportShape);
+
+export const IpcShareExecuteImportRequestSchema = PlanDigestGuardSchema.extend(ShareImportShape);
+
+export const IpcAssistantInstallRequestSchema = z.object({}).optional();
 
 // US6 Health Doctor, Offline Backup & Preferences IPC schemas
 export const IpcDoctorRunRequestSchema = z

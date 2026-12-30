@@ -71,21 +71,23 @@ test.describe("Skill Studio Desktop E2E-04 (Isolated Sandbox)", () => {
       const speckitCard = panel.getByRole("article", { name: "外部安装 speckit-plan" });
 
       await expect(nameOnlyCard).toContainText("来源未核实（仅名称匹配）");
-      await expect(nameOnlyCard).toContainText("归属无法确认，禁止接管");
+      await expect(nameOnlyCard).toContainText("来源未核实，仅支持复制副本");
       await expect(verifiedCard).toContainText("来源已核实");
       await expect(verifiedCard).toContainText("检测到本地修改");
-      await expect(speckitCard).toContainText("受保护资产，禁止接管");
-      await expect(speckitCard.getByRole("button", { name: "预览并接管..." })).toHaveCount(0);
-      await expect(speckitCard.getByRole("button", { name: "导入独立副本" })).toHaveCount(0);
+      await expect(speckitCard).toContainText("开发工具自带技能，不纳管");
+      await expect(speckitCard.getByRole("button", { name: "预览并纳管..." })).toHaveCount(0);
+      await expect(speckitCard.getByRole("button", { name: "复制副本到技能库" })).toHaveCount(0);
 
       // Authorized read-only upstream check
-      await verifiedCard.getByRole("button", { name: "只读检查更新" }).click();
-      await expect(verifiedCard).toContainText("只读检查结果：");
+      await verifiedCard.getByRole("button", { name: "检查上游更新" }).click();
+      await expect(verifiedCard).toContainText("检查更新结果：");
       expect(fs.readlinkSync(verifiedLink)).toBe(cloneSkillDir);
 
       // Import independent copy: original stays untouched
-      await nameOnlyCard.getByRole("button", { name: "导入独立副本" }).click();
-      await expect(window.getByText(/已导入独立副本：brainstorming（adapted）/)).toBeVisible();
+      await nameOnlyCard.getByRole("button", { name: "复制副本到技能库" }).click();
+      await expect(
+        window.getByText(/已复制副本到我的技能库：brainstorming（我的修改版）/),
+      ).toBeVisible();
       expect(fs.lstatSync(nameOnlyDir).isDirectory()).toBe(true);
       expect(fs.lstatSync(nameOnlyDir).isSymbolicLink()).toBe(false);
       expect(
@@ -95,12 +97,12 @@ test.describe("Skill Studio Desktop E2E-04 (Isolated Sandbox)", () => {
       ).toBe(true);
 
       // Review migration plan and explicitly adopt locally modified asset
-      await verifiedCard.getByRole("button", { name: "预览并接管..." }).click();
+      await verifiedCard.getByRole("button", { name: "预览并纳管..." }).click();
       const dialog = window.getByRole("dialog", { name: "外部安装接管迁移计划" });
-      await expect(dialog).toContainText("检测到本地修改，将保留为本地改编资产（adapted）");
+      await expect(dialog).toContainText("检测到本地修改，将保存为“我的修改版”");
       await expect(dialog).toContainText("adopt-rollback");
-      await dialog.getByRole("button", { name: "确认显式接管" }).click();
-      await expect(window.getByText(/已完成显式接管：code-review（adapted）/)).toBeVisible();
+      await dialog.getByRole("button", { name: "确认纳管到我的技能库" }).click();
+      await expect(window.getByText(/已完成纳管：code-review（我的修改版）/)).toBeVisible();
 
       expect(fs.lstatSync(verifiedLink).isSymbolicLink()).toBe(true);
       expect(fs.readlinkSync(verifiedLink)).not.toBe(cloneSkillDir);

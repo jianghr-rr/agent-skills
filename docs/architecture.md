@@ -157,3 +157,4 @@ agent-skills/
 | ADR-0009 | 软件与资产库分离、独立资产 ID 及四层数据存储架构 | 已采纳（2026-12-30） | [0009-library-separation-and-four-layer-storage.md](adr/0009-library-separation-and-four-layer-storage.md) |
 | ADR-0010 | 扩展受管来源、受管同名原子切换与显式外部接管安全协议 | 已采纳（2026-12-30） | [0010-expanded-managed-targets-and-safe-adoption.md](adr/0010-expanded-managed-targets-and-safe-adoption.md) |
 | ADR-0011 | Electron 桌面应用与 CLI 共享 Node.js 核心管理引擎架构 | 已采纳（2026-12-30） | [0011-shared-node-engine-for-electron-and-cli.md](adr/0011-shared-node-engine-for-electron-and-cli.md) |
+| ADR-0012 | 双轨三档技能安全质量体检引擎与便携式常用组合（Presets）分治架构 | 已采纳（2026-12-30） | [0012-dual-track-skill-audit-and-portable-presets.md](adr/0012-dual-track-skill-audit-and-portable-presets.md) |

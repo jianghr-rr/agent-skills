@@ -251,12 +251,23 @@ function runEnableOrDisableCommand(
     planDigest: plan.planDigest,
   });
 
+  const opText = (op: string): string => {
+    if (op === "create-symlink") return "开启使用";
+    if (op === "switch-managed-symlink") return "切换为当前版本";
+    if (op === "remove-symlink") return "关闭使用";
+    if (op === "noop-already-enabled") return "已开启（无需重复设置）";
+    if (op === "noop-not-enabled") return "原本未开启（无需操作）";
+    return "存在同名占用";
+  };
+
   const table = formatHumanTable(
-    ["HOSTS", "SCOPE", "OPERATION", "INSTALL_PATH"],
+    ["适用工具", "范围", "动作", "目录位置"],
     plan.items.map((item) => [
-      item.sharedHosts.length > 1 ? `${item.sharedHosts.join("+")} (共享)` : item.primaryHostId,
-      item.scope,
-      item.operation,
+      item.sharedHosts.length > 1
+        ? `${item.sharedHosts.join("+")}（共用目录）`
+        : item.primaryHostId,
+      item.scope === "global" ? "全局" : "项目",
+      opText(item.operation),
       item.installPath,
     ]),
   );
@@ -266,8 +277,8 @@ function runEnableOrDisableCommand(
     data: result,
     warnings: plan.warnings,
     humanText: flags.dryRun
-      ? `${action === "enable" ? "启用" : "停用"}预览通过 (${plan.skillName}, ${assetId})：\n${table}`
-      : `已完成${action === "enable" ? "启用" : "停用"} (${plan.skillName}, ${assetId}，物理变更数: ${result.changedInstallPaths.length})：\n${table}`,
+      ? `${action === "enable" ? "开启" : "关闭"}技能预览（${plan.skillName}）：\n${table}`
+      : `已${action === "enable" ? "开启" : "关闭"}技能 "${plan.skillName}"（共更新 ${result.changedInstallPaths.length} 处目录）：\n${table}`,
   };
 }
 

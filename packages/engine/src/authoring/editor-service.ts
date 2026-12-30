@@ -6,6 +6,8 @@ import {
   type AssetKind,
   type AssetManifestEntry,
   AssetManifestEntrySchema,
+  type AssetStructuredOverview,
+  AssetStructuredOverviewSchema,
   type AuthoringMode,
   createAssetId,
   ReviewRecordSchema,
@@ -16,6 +18,7 @@ import {
 } from "@skill-studio/shared";
 import { parse as parseYaml, stringify as stringifyYaml } from "yaml";
 import type { StudioEngineContext } from "../context.js";
+import { auditSkillDirectory } from "../diagnostics/skill-audit-service.js";
 import { scanInstallations } from "../hosts/host-scanner.js";
 import {
   copyDirectorySafeSync,
@@ -429,6 +432,312 @@ export function saveAssetTextFile(
       byteLength: buf.byteLength,
       sha256,
     };
+  });
+}
+
+export interface CreateAssetDraftEntryResult {
+  readonly created: boolean;
+  readonly assetId: AssetId;
+  readonly relativePath: string;
+  readonly entryType: "file" | "directory";
+}
+
+export interface RenameAssetDraftEntryResult {
+  readonly renamed: boolean;
+  readonly assetId: AssetId;
+  readonly fromRelativePath: string;
+  readonly toRelativePath: string;
+}
+
+export interface DeleteAssetDraftEntryResult {
+  readonly deleted: boolean;
+  readonly assetId: AssetId;
+  readonly relativePath: string;
+}
+
+function requireEditableDraftRoot(
+  ctx: StudioEngineContext,
+  assetId: AssetId,
+): { libraryRoot: string; entry: AssetManifestEntry; realSourceRoot: string } {
+  const library = ctx.resolveEffectiveLibrary({ requireActive: true });
+  if (!library) {
+    throw new StudioError("NO_ACTIVE_LIBRARY", "请先创建或打开一个个人技能库");
+  }
+  const assetsFile = readLibraryAssetsFile(library.rootPath);
+  const entry = assetsFile.assets.find((a) => a.assetId === assetId);
+  if (!entry) {
+    throw new StudioError("NOT_FOUND", `当前技能库中未找到该技能 (${assetId})`);
+  }
+  if (entry.kind === "external" || entry.authoringMode === "readonly") {
+    throw new StudioError(
+      "READONLY_ASSET",
+      `技能 "${entry.skillName}" 是收藏原版（只读），如需增删修改文件，请先点击“创建我的修改版”`,
+    );
+  }
+  const sourceDir = resolveLibrarySourceAssetDir(library.rootPath, entry);
+  if (!fs.existsSync(sourceDir)) {
+    throw new StudioError("NOT_FOUND", `技能草稿目录不存在: "${sourceDir}"`);
+  }
+  return {
+    libraryRoot: library.rootPath,
+    entry,
+    realSourceRoot: fs.realpathSync(sourceDir),
+  };
+}
+
+/**
+ * Create a new text file or subfolder inside a writable L1 skill draft directory (`FR-015`).
+ * Leaves L2 active stable snapshot untouched.
+ */
+export function createAssetDraftEntry(
+  ctx: StudioEngineContext,
+  input: {
+    assetId: AssetId;
+    relativePath: string;
+    entryType: "file" | "directory";
+    content?: string;
+    nowIso?: string;
+  },
+): CreateAssetDraftEntryResult {
+  const { libraryRoot, entry, realSourceRoot } = requireEditableDraftRoot(ctx, input.assetId);
+  const targetPath = resolveSafeChildPath(realSourceRoot, input.relativePath);
+  if (targetPath === realSourceRoot) {
+    throw new StudioError("INVALID_ARGUMENT", "请输入有效的文件或子文件夹相对名称");
+  }
+  assertNoSymlinkAncestorsInsideRoot(realSourceRoot, targetPath);
+
+  const normalizedRel = path.relative(realSourceRoot, targetPath).replace(/\\/g, "/");
+  if (fs.existsSync(targetPath)) {
+    throw new StudioError(
+      "CONFLICT_BLOCKED",
+      `草稿目录中已存在同名文件或文件夹: "${normalizedRel}"`,
+    );
+  }
+
+  if (ctx.dryRun) {
+    return {
+      created: false,
+      assetId: entry.assetId,
+      relativePath: normalizedRel,
+      entryType: input.entryType,
+    };
+  }
+
+  const nowIso = input.nowIso ?? new Date().toISOString();
+  return ctx.withWriteLockSync(() => {
+    if (input.entryType === "directory") {
+      fs.mkdirSync(targetPath, { recursive: true });
+    } else {
+      const initialText = input.content ?? "";
+      if (initialText.includes("\0")) {
+        throw new StudioError("INVALID_ARGUMENT", "内置编辑台仅支持新建普通文本文件");
+      }
+      writeFileAtomicSync(targetPath, initialText);
+    }
+
+    const freshAssets = readLibraryAssetsFile(libraryRoot);
+    writeLibraryAssetsFile(libraryRoot, {
+      ...freshAssets,
+      assets: freshAssets.assets.map((a) =>
+        a.assetId === entry.assetId ? { ...a, updatedAt: nowIso } : a,
+      ),
+    });
+
+    return {
+      created: true,
+      assetId: entry.assetId,
+      relativePath: normalizedRel,
+      entryType: input.entryType,
+    };
+  });
+}
+
+/**
+ * Rename or move a text file or subfolder within a writable L1 skill draft directory (`FR-015`).
+ * Blocks renaming root `SKILL.md`.
+ */
+export function renameAssetDraftEntry(
+  ctx: StudioEngineContext,
+  input: {
+    assetId: AssetId;
+    fromRelativePath: string;
+    toRelativePath: string;
+    nowIso?: string;
+  },
+): RenameAssetDraftEntryResult {
+  const { libraryRoot, entry, realSourceRoot } = requireEditableDraftRoot(ctx, input.assetId);
+  const fromPath = resolveSafeChildPath(realSourceRoot, input.fromRelativePath);
+  const toPath = resolveSafeChildPath(realSourceRoot, input.toRelativePath);
+
+  if (fromPath === realSourceRoot || toPath === realSourceRoot) {
+    throw new StudioError("INVALID_ARGUMENT", "不能重命名技能根目录本身");
+  }
+  assertNoSymlinkAncestorsInsideRoot(realSourceRoot, fromPath);
+  assertNoSymlinkAncestorsInsideRoot(realSourceRoot, toPath);
+
+  const fromRel = path.relative(realSourceRoot, fromPath).replace(/\\/g, "/");
+  const toRel = path.relative(realSourceRoot, toPath).replace(/\\/g, "/");
+
+  if (fromRel === "SKILL.md") {
+    throw new StudioError("VALIDATION_FAILED", "SKILL.md 是技能的核心入口说明文件，不能改名或移走");
+  }
+  if (!fs.existsSync(fromPath)) {
+    throw new StudioError("NOT_FOUND", `待重命名的文件或文件夹不存在: "${fromRel}"`);
+  }
+  if (fs.existsSync(toPath)) {
+    throw new StudioError("CONFLICT_BLOCKED", `目标名称已被占用: "${toRel}"`);
+  }
+  if (isSameOrInsidePath(toPath, fromPath)) {
+    throw new StudioError("INVALID_ARGUMENT", "不能将文件夹移动到它自己的子目录内");
+  }
+
+  if (ctx.dryRun) {
+    return {
+      renamed: false,
+      assetId: entry.assetId,
+      fromRelativePath: fromRel,
+      toRelativePath: toRel,
+    };
+  }
+
+  const nowIso = input.nowIso ?? new Date().toISOString();
+  return ctx.withWriteLockSync(() => {
+    fs.mkdirSync(path.dirname(toPath), { recursive: true });
+    fs.renameSync(fromPath, toPath);
+
+    const freshAssets = readLibraryAssetsFile(libraryRoot);
+    writeLibraryAssetsFile(libraryRoot, {
+      ...freshAssets,
+      assets: freshAssets.assets.map((a) =>
+        a.assetId === entry.assetId ? { ...a, updatedAt: nowIso } : a,
+      ),
+    });
+
+    return {
+      renamed: true,
+      assetId: entry.assetId,
+      fromRelativePath: fromRel,
+      toRelativePath: toRel,
+    };
+  });
+}
+
+/**
+ * Delete an auxiliary text file or subfolder inside a writable L1 skill draft directory (`FR-015`).
+ * Strictly blocks deleting root `SKILL.md`.
+ */
+export function deleteAssetDraftEntry(
+  ctx: StudioEngineContext,
+  input: {
+    assetId: AssetId;
+    relativePath: string;
+    nowIso?: string;
+  },
+): DeleteAssetDraftEntryResult {
+  const { libraryRoot, entry, realSourceRoot } = requireEditableDraftRoot(ctx, input.assetId);
+  const targetPath = resolveSafeChildPath(realSourceRoot, input.relativePath);
+  if (targetPath === realSourceRoot) {
+    throw new StudioError("INVALID_ARGUMENT", "不能在此删除整个技能根目录");
+  }
+  assertNoSymlinkAncestorsInsideRoot(realSourceRoot, targetPath);
+
+  const rel = path.relative(realSourceRoot, targetPath).replace(/\\/g, "/");
+  if (rel === "SKILL.md") {
+    throw new StudioError("VALIDATION_FAILED", "SKILL.md 是技能的核心入口说明文件，不能删除");
+  }
+  if (!fs.existsSync(targetPath)) {
+    throw new StudioError("NOT_FOUND", `待删除的文件或文件夹不存在: "${rel}"`);
+  }
+
+  if (ctx.dryRun) {
+    return {
+      deleted: false,
+      assetId: entry.assetId,
+      relativePath: rel,
+    };
+  }
+
+  const nowIso = input.nowIso ?? new Date().toISOString();
+  return ctx.withWriteLockSync(() => {
+    fs.rmSync(targetPath, { recursive: true, force: false });
+
+    const freshAssets = readLibraryAssetsFile(libraryRoot);
+    writeLibraryAssetsFile(libraryRoot, {
+      ...freshAssets,
+      assets: freshAssets.assets.map((a) =>
+        a.assetId === entry.assetId ? { ...a, updatedAt: nowIso } : a,
+      ),
+    });
+
+    return {
+      deleted: true,
+      assetId: entry.assetId,
+      relativePath: rel,
+    };
+  });
+}
+
+/**
+ * Build a human-friendly structured overview summary card for a managed asset (`FR-012`).
+ */
+export function buildAssetStructuredOverview(
+  ctx: StudioEngineContext,
+  input: { assetId: AssetId; personalSummary?: string },
+): AssetStructuredOverview {
+  const tree = readAssetFileTree(ctx, { assetId: input.assetId });
+  const audit = auditSkillDirectory(tree.rootDir, {
+    expectedSkillName: tree.skillName,
+    isExternal: tree.kind === "external",
+  });
+
+  let fmDesc = "";
+  let explicitOnly = false;
+  const skillMdPath = path.join(tree.rootDir, "SKILL.md");
+  if (fs.existsSync(skillMdPath) && fs.statSync(skillMdPath).isFile()) {
+    const raw = fs.readFileSync(skillMdPath, "utf8");
+    const match = /^---\r?\n([\s\S]*?)\r?\n---/.exec(raw);
+    if (match?.[1]) {
+      try {
+        const fm = parseYaml(match[1]) as Record<string, unknown> | null;
+        if (fm && typeof fm === "object") {
+          if (typeof fm.description === "string") {
+            fmDesc = fm.description.trim();
+          }
+          explicitOnly = fm["disable-model-invocation"] === true;
+        }
+      } catch {
+        // Audit already reports malformed frontmatter
+      }
+    }
+  }
+
+  const fileEntries = tree.entries.filter((e) => e.entryType === "file");
+  const referenceFiles = fileEntries
+    .map((e) => e.relativePath)
+    .filter((p) => p.startsWith("references/"));
+  const scriptFiles = fileEntries
+    .map((e) => e.relativePath)
+    .filter((p) => p.split("/").includes("scripts"));
+  const resourceFiles = fileEntries
+    .map((e) => e.relativePath)
+    .filter(
+      (p) => p !== "SKILL.md" && !p.startsWith("references/") && !p.split("/").includes("scripts"),
+    );
+
+  const invocationMode = explicitOnly ? "explicit" : "auto";
+  const invocationLabel = explicitOnly
+    ? "需手动点名调用（不会在后台自动插手）"
+    : "AI 按需自动调用（也可直接点名使用）";
+
+  return AssetStructuredOverviewSchema.parse({
+    summary: input.personalSummary?.trim() || fmDesc || "暂无简要用途说明",
+    invocationMode,
+    invocationLabel,
+    referenceFiles,
+    scriptFiles,
+    resourceFiles,
+    totalFileCount: fileEntries.length,
+    audit,
   });
 }
 

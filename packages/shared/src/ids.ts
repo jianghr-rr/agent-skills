@@ -3,7 +3,7 @@ import { z } from "zod";
 const CROCKFORD_ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
 const ULID_BODY_REGEX = /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/;
 
-export const ID_PREFIXES = ["lib", "ast", "src", "snap", "lck"] as const;
+export const ID_PREFIXES = ["lib", "ast", "src", "snap", "lck", "prs"] as const;
 export type IdPrefix = (typeof ID_PREFIXES)[number];
 
 export type LibraryId = `lib_${string}`;
@@ -11,6 +11,7 @@ export type AssetId = `ast_${string}`;
 export type SourceId = `src_${string}`;
 export type SnapshotId = `snap_${string}`;
 export type LockEntryId = `lck_${string}`;
+export type PresetId = `prs_${string}`;
 
 export type PrefixedIdMap = {
   lib: LibraryId;
@@ -18,6 +19,7 @@ export type PrefixedIdMap = {
   src: SourceId;
   snap: SnapshotId;
   lck: LockEntryId;
+  prs: PresetId;
 };
 
 let lastTimestampMs = -1;
@@ -137,6 +139,10 @@ export function createLockEntryId(nowMs?: number): LockEntryId {
   return createPrefixedId("lck", nowMs);
 }
 
+export function createPresetId(nowMs?: number): PresetId {
+  return createPrefixedId("prs", nowMs);
+}
+
 function makePrefixedIdSchema<P extends IdPrefix>(prefix: P) {
   const pattern = new RegExp(`^${prefix}_[0-7][0-9A-HJKMNP-TV-Z]{25}$`);
   return z
@@ -150,3 +156,4 @@ export const AssetIdSchema = makePrefixedIdSchema("ast");
 export const SourceIdSchema = makePrefixedIdSchema("src");
 export const SnapshotIdSchema = makePrefixedIdSchema("snap");
 export const LockEntryIdSchema = makePrefixedIdSchema("lck");
+export const PresetIdSchema = makePrefixedIdSchema("prs");

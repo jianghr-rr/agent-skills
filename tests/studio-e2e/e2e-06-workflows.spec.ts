@@ -169,8 +169,8 @@ test.describe("Skill Studio Desktop E2E-06: Two-Layer Visual Workflows, Binding,
       await win.getByRole("button", { name: "预览并启用..." }).click();
 
       const planDialog = win.getByRole("dialog", { name: "宿主启停变更确认" });
-      await expect(planDialog).toContainText("实际底层物理操作数: 4");
-      await planDialog.getByRole("button", { name: "确认执行启用" }).click();
+      await expect(planDialog).toContainText("涉及目录变更：4 处");
+      await planDialog.getByRole("button", { name: "确认开启" }).click();
       await expect(win.getByText(/已完成启用：release-master-flow/)).toBeVisible();
 
       // Verify shared `doc-helper` + bound `code-reviewer` (reviewerA) + `review-doc-flow` + `release-master-flow` are all installed once!

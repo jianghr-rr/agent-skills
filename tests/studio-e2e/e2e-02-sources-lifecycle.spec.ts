@@ -132,7 +132,7 @@ test.describe("Skill Studio Desktop E2E-02 (Isolated Sandbox)", () => {
       // 4. Now in AgentsView: verify "其他已登记库受管" & honest "宿主加载：未知" on pre-seeded installation
       const matrixTable = window.getByRole("table", { name: "宿主与项目启用状态矩阵" });
       await expect(matrixTable).toContainText("team-only");
-      await expect(matrixTable).toContainText("其他已登记库受管");
+      await expect(matrixTable).toContainText("其他技能库管理中");
       await expect(matrixTable).toContainText("宿主加载：未知");
 
       // 5. Register demoProject -> enable assetA to project scope on BOTH codex + antigravity (shared .agents/skills)
@@ -147,10 +147,10 @@ test.describe("Skill Studio Desktop E2E-02 (Isolated Sandbox)", () => {
       await window.getByRole("button", { name: "预览并启用..." }).click();
 
       const planDialog = window.getByRole("dialog", { name: "宿主启停变更确认" });
-      await expect(planDialog).toContainText("共享物理目录联动");
+      await expect(planDialog).toContainText("共用技能文件夹提醒");
       await expect(planDialog).toContainText("OpenAI Codex、Google Antigravity、Shared Agents");
-      await expect(planDialog).toContainText("底层仅执行 1 次物理变更");
-      await planDialog.getByRole("button", { name: "确认执行启用" }).click();
+      await expect(planDialog).toContainText("只需改动 1 处即可同时生效");
+      await planDialog.getByRole("button", { name: "确认开启" }).click();
 
       const projectSharedSymlink = path.join(demoProjectDir, ".agents", "skills", "code-helper");
       await expect(window.getByText(/已完成启用：code-helper/)).toBeVisible();
@@ -163,19 +163,22 @@ test.describe("Skill Studio Desktop E2E-02 (Isolated Sandbox)", () => {
       await window.getByLabel("选择目标受管资产").selectOption(assetB.assetId);
       await window.getByRole("button", { name: "预览并启用..." }).click();
 
-      await expect(planDialog).toContainText("同名受管资产切换影响对比");
+      await expect(planDialog).toContainText("同名技能版本替换确认");
+      // Technical IDs are collapsed by default and visible upon expanding "查看技术详情"
+      await expect(planDialog).not.toContainText(assetA.assetId);
+      await planDialog.getByRole("button", { name: "查看技术详情" }).click();
       await expect(planDialog).toContainText(assetA.assetId);
       await expect(planDialog).toContainText(assetB.assetId);
-      await planDialog.getByRole("button", { name: "确认一步切换并启用" }).click();
+      await planDialog.getByRole("button", { name: "确认替换并开启" }).click();
 
-      await expect(window.getByText(/已完成同名受管资产一步原子切换/)).toBeVisible();
+      await expect(window.getByText(/已完成同名技能版本切换/)).toBeVisible();
       expect(fs.readFileSync(path.join(projectSharedSymlink, "SKILL.md"), "utf8")).toContain(
         "Code Helper from Source B (v2)",
       );
 
       // 7. Disable assetB on project -> removes symlink while keeping both collected assets in Library
       await window.getByRole("button", { name: "预览并停用..." }).click();
-      await planDialog.getByRole("button", { name: "确认执行停用" }).click();
+      await planDialog.getByRole("button", { name: "确认关闭" }).click();
 
       await expect(window.getByText(/已完成停用：code-helper/)).toBeVisible();
       expect(fs.existsSync(projectSharedSymlink)).toBe(false);

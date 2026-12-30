@@ -17,6 +17,7 @@ import type { StudioEngineContext } from "../context.js";
 import { scanInstallations } from "../hosts/host-scanner.js";
 import { hasLibraryManifest, readLibraryAssetsFile } from "../storage/library-manifest-store.js";
 import { readCompositePortableDependencies } from "../workflows/dag-and-binding-service.js";
+import { auditLibraryAsset } from "./skill-audit-service.js";
 
 export const DEFAULT_AUTO_CHECK_HOURS = 6;
 
@@ -127,6 +128,7 @@ export function runHealthDoctor(
     "duplicate-physical-copies": [],
     "host-precedence-shadowing": [],
     "missing-or-conflicting-dependency": [],
+    "skill-security-or-integrity-risk": [],
   };
 
   let seq = 0;
@@ -149,9 +151,9 @@ export function runHealthDoctor(
         affectedPaths: [ev.installPath],
         hosts: ev.sharedHosts,
         assetId: ev.managedAssetId,
-        summary: `受管软链接已失效（目标丢失）: ${ev.installPath} -> ${ev.linkTarget ?? "unknown"}`,
+        summary: `已开启技能的原文件已丢失（${ev.skillName}）`,
         remediationHint:
-          "可在宿主管理中重新启用该受管资产、从备份/版本锁恢复材料，或确认后停用失效受管链接（系统不会自动清理）。",
+          "可在“应用工具”页重新开启该技能、从备份恢复，或确认后关闭这条失效记录（系统不会擅自自动删除）。",
       });
     } else if (ev.ownership === "broken-external-symlink") {
       pushIssue({
@@ -161,9 +163,9 @@ export function runHealthDoctor(
         affectedPaths: [ev.installPath],
         hosts: ev.sharedHosts,
         assetId: null,
-        summary: `未接管外部软链接已悬空失效: ${ev.installPath} -> ${ev.linkTarget ?? "unknown"}`,
+        summary: `电脑原有的外部技能链接已找不到原文件（${ev.skillName}）`,
         remediationHint:
-          "该链接不归属 Skill Studio 受管资产，系统严禁自动删除，请手工核查原外部工具或目标路径。",
+          "这项技能不由 Skill Studio 管理，系统不会自动清理，请检查原安装工具或手动移除失效文件。",
       });
     }
 
@@ -175,9 +177,9 @@ export function runHealthDoctor(
         affectedPaths: [ev.installPath],
         hosts: ev.sharedHosts,
         assetId: ev.managedAssetId,
-        summary: `已知宿主优先级同名遮蔽: "${ev.installPath}" 被更高优先级的 ${ev.shadowedByHostId ?? "antigravity"} 同名目录遮蔽`,
+        summary: `同名优先级覆盖提醒：共享目录中的 "${ev.skillName}" 会被 ${ev.shadowedByHostId ?? "antigravity"} 专属目录中的同名技能优先覆盖`,
         remediationHint:
-          "Google Antigravity 全局目录 (~/.gemini/config/skills) 优先于共享目录 (~/.agents/skills)，请确认两端版本是否预期一致。",
+          "Google Antigravity 专属技能目录优先于共享目录加载，请确认两处版本是否符合预期。",
       });
     }
   }
@@ -346,6 +348,48 @@ export function runHealthDoctor(
             resolvedBySkillName.set(slot.skillName, candidates[0].assetId);
           }
         }
+      }
+    }
+  }
+
+  // 7. Skill content security & structural integrity risks in active library
+  if (activeLibrary && activeAssets.length > 0) {
+    for (const asset of activeAssets) {
+      try {
+        const audit = auditLibraryAsset(ctx, { assetId: asset.assetId });
+        if (audit.highestLevel === "fatal") {
+          const topIssue = audit.issues.find((i) => i.tier === "fatal");
+          pushIssue({
+            category: "skill-security-or-integrity-risk",
+            severity: "error",
+            skillName: asset.skillName,
+            affectedPaths: [asset.sourceRef],
+            hosts: [],
+            assetId: asset.assetId,
+            summary: `技能文件损坏或包含越界链接：${topIssue?.title ?? "结构无法读取"}`,
+            remediationHint: topIssue?.remediation ?? "请打开该技能检查并修复入口文件与路径。",
+          });
+        } else if (
+          audit.highestLevel === "security" ||
+          asset.securityRiskAcknowledgedAt !== undefined
+        ) {
+          const topSec = audit.issues.find((i) => i.tier === "security");
+          pushIssue({
+            category: "skill-security-or-integrity-risk",
+            severity: "warning",
+            skillName: asset.skillName,
+            affectedPaths: [asset.sourceRef],
+            hosts: [],
+            assetId: asset.assetId,
+            summary: `含安全风险标记：${topSec?.title ?? "曾确认带安全风险只读收藏"}`,
+            remediationHint:
+              asset.kind === "external"
+                ? "该外部技能含有疑似密钥或高危命令，建议仅只读参考；如不再需要可在技能库移除。"
+                : (topSec?.remediation ?? "请在保存正式版前清理敏感信息或高危命令。"),
+          });
+        }
+      } catch {
+        // Keep read-only doctor resilient even if a draft directory was externally moved
       }
     }
   }

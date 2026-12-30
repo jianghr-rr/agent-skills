@@ -5,7 +5,13 @@ import {
   publishStableSnapshot,
   type StudioEngineContext,
 } from "@skill-studio/engine";
-import { AssetIdSchema, SkillNameSchema, StudioError } from "@skill-studio/shared";
+import {
+  AssetIdSchema,
+  type NativeTemplateId,
+  NativeTemplateIdSchema,
+  SkillNameSchema,
+  StudioError,
+} from "@skill-studio/shared";
 import { formatHumanTable } from "../formatters/output.js";
 import type { CliCommandResult, GlobalCliFlags } from "../runner.js";
 
@@ -25,10 +31,26 @@ export function handleAssetCreateSubcommand(
   let kind: "native" | "composite" = "native";
   let authoringMode: "handwritten" | "visual" = "handwritten";
   let description: string | undefined;
+  let templateId: NativeTemplateId | undefined;
 
   for (let i = 1; i < args.length; i++) {
     const token = args[i];
     if (!token) continue;
+    if (token === "--template") {
+      const next = args[++i];
+      if (!next) {
+        throw new StudioError(
+          "INVALID_ARGUMENT",
+          "`--template` 仅支持 guidance（纯说明指导型）、scaffold（项目模板型）或 automation（带自动化脚本型）",
+        );
+      }
+      templateId = NativeTemplateIdSchema.parse(next);
+      continue;
+    }
+    if (token.startsWith("--template=")) {
+      templateId = NativeTemplateIdSchema.parse(token.slice("--template=".length));
+      continue;
+    }
     if (token === "--kind") {
       const next = args[++i];
       if (next !== "native" && next !== "composite") {
@@ -81,14 +103,15 @@ export function handleAssetCreateSubcommand(
     kind,
     authoringMode,
     ...(description !== undefined ? { description } : {}),
+    ...(templateId !== undefined ? { templateId } : {}),
   });
 
   return {
     command: "asset create",
     data: res,
     humanText: flags.dryRun
-      ? `新建资产预览: ${res.asset.skillName} (${res.asset.assetId}) -> ${res.asset.sourceRef}`
-      : `已创建自研资产: ${res.asset.skillName} (${res.asset.assetId}) -> ${res.asset.sourceRef}`,
+      ? `新建个人技能预览：${res.asset.skillName}（保存位置：${res.asset.sourceRef}）`
+      : `已新建个人技能：${res.asset.skillName}（保存位置：${res.asset.sourceRef}）`,
   };
 }
 
@@ -157,10 +180,19 @@ export function handleSnapshotCommand(
     const assetId = AssetIdSchema.parse(rawId);
     let versionLabel: string | undefined;
     let note: string | undefined;
+    let allowCompatWarnings: boolean | undefined;
 
     for (let i = 2; i < args.length; i++) {
       const token = args[i];
       if (!token) continue;
+      if (token === "--allow-compat-warnings") {
+        allowCompatWarnings = true;
+        continue;
+      }
+      if (token === "--strict-warnings") {
+        allowCompatWarnings = false;
+        continue;
+      }
       if (token === "--label") {
         const next = args[++i];
         if (!next) {
@@ -192,14 +224,15 @@ export function handleSnapshotCommand(
       assetId,
       ...(versionLabel !== undefined ? { versionLabel } : {}),
       ...(note !== undefined ? { note } : {}),
+      ...(allowCompatWarnings !== undefined ? { allowCompatWarnings } : {}),
     });
 
     return {
       command: "snapshot publish",
       data: res,
       humanText: flags.dryRun
-        ? `发布稳定快照预览: ${res.asset.skillName} ${res.snapshot.versionLabel} (${res.snapshot.treeSha256.slice(0, 12)})`
-        : `已冻结发布稳定快照: ${res.asset.skillName} ${res.snapshot.versionLabel} (${res.snapshot.snapshotId})`,
+        ? `保存正式版预览：${res.asset.skillName} ${res.snapshot.versionLabel}`
+        : `已将当前草稿保存为正式版：${res.asset.skillName} ${res.snapshot.versionLabel}`,
     };
   }
 

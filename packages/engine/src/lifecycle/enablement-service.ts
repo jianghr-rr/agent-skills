@@ -16,7 +16,11 @@ import {
   type StudioHostScope,
 } from "@skill-studio/shared";
 import type { StudioEngineContext } from "../context.js";
-import { listStudioHosts, resolveDeduplicatedHostDirs } from "../hosts/host-registry.js";
+import {
+  type DetectedStudioHostDescriptor,
+  detectInstalledStudioHosts,
+  resolveDeduplicatedHostDirs,
+} from "../hosts/host-registry.js";
 import { scanInstallations } from "../hosts/host-scanner.js";
 import { normalizeRealPath, switchSymlinkAtomicSync } from "../lib/fs-atomic.js";
 import { computePlanDigest, computeSha256Hex } from "../lib/tree-hash.js";
@@ -94,6 +98,8 @@ export interface EnablementPlan {
   readonly allowSwitchConflict: boolean;
   readonly willPublishInitialSnapshot: boolean;
   readonly canExecute: boolean;
+  readonly requiresConfirmation: boolean;
+  readonly confirmationReasons: string[];
   readonly items: EnablementPlanItem[];
   readonly warnings: string[];
   readonly planDigest: string;
@@ -117,7 +123,7 @@ export interface ExecuteEnablementResult {
 
 export interface HostEnablementMatrixResult {
   readonly activeLibrary: RegisteredLibrary | null;
-  readonly hosts: ReturnType<typeof listStudioHosts>;
+  readonly hosts: DetectedStudioHostDescriptor[];
   readonly projects: RegisteredProject[];
   readonly assets: AssetManifestEntry[];
   readonly evaluations: HostEnablementEvaluation[];
@@ -446,6 +452,8 @@ export function planEnablement(
         allowSwitchConflict,
         willPublishInitialSnapshot: false,
         canExecute: false,
+        requiresConfirmation: true,
+        confirmationReasons: ["该工作流的配套子技能尚未绑定完整或存在依赖问题"],
         items: blockedItems,
         warnings: [],
         planDigest: blockedDigest,
@@ -660,7 +668,7 @@ export function planEnablement(
               occupyingLibraryId: existingEval.managedLibraryId,
               blockingWorkflows: [],
               conflictReason: "same-name-managed-occupied",
-              conflictMessage: `目标位置 "${installPath}" 已被另一受管同名资产 (${existingEval.managedAssetId}) 占用，请确认影响预览或传入 --switch-conflict 执行一步原子切换`,
+              conflictMessage: `该位置已开启技能库中的另一个同名版本，确认后可直接切换为当前选中的版本（命令行可加 --switch-conflict）`,
             });
             continue;
           }
@@ -849,6 +857,35 @@ export function planEnablement(
   }
 
   const canExecute = items.every((item) => !item.blocked);
+  const confirmationReasons: string[] = [];
+  if (!canExecute) {
+    confirmationReasons.push("目标位置存在同名占用或关联保护，需要你查看并决定如何处理");
+  }
+  if (
+    items.some(
+      (item) =>
+        item.operation === "switch-managed-symlink" ||
+        item.operation === "conflict-managed-switchable",
+    )
+  ) {
+    confirmationReasons.push("将替换该位置当前正在使用的另一个同名技能版本");
+  }
+  if (items.some((item) => item.linkedOtherHosts.length > 0)) {
+    confirmationReasons.push(
+      "该位置由多个 AI 工具共用同一个技能文件夹，变更会同时在这些工具中生效",
+    );
+  }
+  if (items.some((item) => item.isExpandedDependency)) {
+    confirmationReasons.push("该工作流会一并开启它所需要的配套子技能");
+  }
+  if (willPublishInitialSnapshot) {
+    confirmationReasons.push("该技能尚未保存过正式版，开启时将自动把当前草稿保存为正式版 v0.1.0");
+  }
+  if (input.action === "enable" && entry.securityRiskAcknowledgedAt !== undefined) {
+    confirmationReasons.push("该技能带有安全风险提醒，开启前请再次确认是否信任其内容");
+  }
+  const requiresConfirmation = confirmationReasons.length > 0;
+
   const planDigest = computePlanDigest({
     action: input.action,
     libraryId: library.libraryId,
@@ -876,6 +913,8 @@ export function planEnablement(
     allowSwitchConflict,
     willPublishInitialSnapshot,
     canExecute,
+    requiresConfirmation,
+    confirmationReasons,
     items,
     warnings,
     planDigest,
@@ -1068,7 +1107,7 @@ export function executeEnablement(
  */
 export function getHostEnablementMatrix(ctx: StudioEngineContext): HostEnablementMatrixResult {
   const activeLibrary = ctx.resolveEffectiveLibrary({ requireActive: false });
-  const hosts = listStudioHosts();
+  const hosts = detectInstalledStudioHosts(ctx.homeDir);
   const projects = listRegisteredProjects(ctx);
   const assets = activeLibrary ? readLibraryAssetsFile(activeLibrary.rootPath).assets : [];
   const scan = scanInstallations(ctx, {

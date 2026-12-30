@@ -12,6 +12,7 @@ import type {
 } from "@skill-studio/shared";
 import { type FormEvent, type ReactElement, useCallback, useEffect, useRef, useState } from "react";
 import { type SemanticBadgeTone, StatusBadge, StudioIcon } from "../components/StudioIcons";
+import { TechnicalDetailsDisclosure } from "../components/TechnicalDetailsDisclosure";
 
 export interface EnrichedAssetViewItem {
   readonly asset: AssetManifestEntry;
@@ -47,12 +48,12 @@ export interface ScanHostsResponse {
 }
 
 export const OWNERSHIP_LABELS: Readonly<Record<HostOwnership, string>> = {
-  "managed-active-library": "当前活动库受管",
-  "managed-other-library": "其他已登记库受管",
-  "external-symlink": "外部软链接（未接管）",
-  "external-directory": "外部实体目录（未接管）",
-  "stale-managed-symlink": "失效受管软链接",
-  "broken-external-symlink": "失效外部软链接",
+  "managed-active-library": "我的技能库管理中",
+  "managed-other-library": "其他技能库管理中",
+  "external-symlink": "电脑原有快捷连接（未纳管）",
+  "external-directory": "电脑原有文件夹（未纳管）",
+  "stale-managed-symlink": "原技能已移除的失效连接",
+  "broken-external-symlink": "原文件已丢失的外部连接",
 };
 
 export const OWNERSHIP_TONES: Readonly<Record<HostOwnership, SemanticBadgeTone>> = {
@@ -88,7 +89,7 @@ function formatHostLoadState(ev: HostEnablementEvaluation): {
     };
   }
   if (ev.hostLoadState === "verified-loaded") {
-    return { label: "已核实加载", tone: "success" };
+    return { label: "已确认生效", tone: "success" };
   }
   return { label: "未知", tone: "neutral" };
 }
@@ -169,7 +170,7 @@ export function OverviewView(props: OverviewViewProps): ReactElement {
     const resp = await window.skillStudio.invoke<{
       canceled: boolean;
       directoryPath: string | null;
-    }>("dialog:pickDirectory", { title: "选择个人 Skill 资产库目录" });
+    }>("dialog:pickDirectory", { title: "选择个人技能库文件夹" });
     if (resp.ok && resp.data && !resp.data.canceled && resp.data.directoryPath) {
       setLibraryDirInput(resp.data.directoryPath);
     }
@@ -181,7 +182,7 @@ export function OverviewView(props: OverviewViewProps): ReactElement {
     setStatusMessage(null);
     const trimmedDir = libraryDirInput.trim();
     if (!trimmedDir) {
-      setErrorMessage("请输入或选择本地资产库目录路径");
+      setErrorMessage("请输入或选择本地技能库文件夹路径");
       return;
     }
 
@@ -197,20 +198,20 @@ export function OverviewView(props: OverviewViewProps): ReactElement {
           },
         );
         if (!resp.ok) {
-          setErrorMessage(resp.error?.message ?? "创建资产库失败");
+          setErrorMessage(resp.error?.message ?? "创建技能库失败");
           return;
         }
-        setStatusMessage(`已创建并激活资产库：${resp.data?.library.displayName ?? trimmedDir}`);
+        setStatusMessage(`已创建并打开技能库：${resp.data?.library.displayName ?? trimmedDir}`);
       } else {
         const resp = await window.skillStudio.invoke<RegisteredLibrary>("library:open", {
           dir: trimmedDir,
           activate: true,
         });
         if (!resp.ok) {
-          setErrorMessage(resp.error?.message ?? "关联资产库失败");
+          setErrorMessage(resp.error?.message ?? "打开已有技能库失败");
           return;
         }
-        setStatusMessage(`已关联并打开资产库：${resp.data?.displayName ?? trimmedDir}`);
+        setStatusMessage(`已打开技能库：${resp.data?.displayName ?? trimmedDir}`);
       }
 
       setLibraryDirInput("");
@@ -235,14 +236,42 @@ export function OverviewView(props: OverviewViewProps): ReactElement {
         }),
       ]);
       if (!resp.ok || !resp.data) {
-        setErrorMessage(resp.error?.message ?? "宿主扫描失败");
+        setErrorMessage(resp.error?.message ?? "扫描本机工具失败");
         return;
       }
       setScanResult(resp.data);
       if (doctorResp.ok && doctorResp.data) {
         setDoctorIssuesCount(doctorResp.data.totalIssues);
       }
-      setStatusMessage(`只读扫描完成：共发现 ${resp.data.summary.total} 项宿主安装（零文件改动）`);
+      setStatusMessage(
+        `扫描完成：共发现 ${resp.data.summary.total} 项已安装技能（未改动任何文件）`,
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleInstallAssistant(): Promise<void> {
+    setErrorMessage(null);
+    setStatusMessage(null);
+    setBusy(true);
+    try {
+      const resp = await window.skillStudio.invoke<{
+        installed: boolean;
+        updated: boolean;
+        asset: AssetManifestEntry;
+      }>("assistant:installToLibrary", {});
+      if (!resp.ok || !resp.data) {
+        setErrorMessage(resp.error?.message ?? "安装内置‘技能管家’助手失败");
+        return;
+      }
+      setStatusMessage(
+        !resp.data.updated
+          ? "已将内置‘技能管家’（skill-studio-assistant）添加进当前技能库，可在详情页一键开启到您常用的 AI 工具"
+          : "已更新当前技能库中的‘技能管家’（skill-studio-assistant）至最新正式版",
+      );
+      await onLibraryChanged();
+      await loadDashboardData();
     } finally {
       setBusy(false);
     }
@@ -252,10 +281,10 @@ export function OverviewView(props: OverviewViewProps): ReactElement {
     setErrorMessage(null);
     const resp = await window.skillStudio.invoke("asset:markReviewed", { assetId });
     if (!resp.ok) {
-      setErrorMessage(resp.error?.message ?? "标记已复核失败");
+      setErrorMessage(resp.error?.message ?? "标记已整理失败");
       return;
     }
-    setStatusMessage("已标记该资产完成定期复核");
+    setStatusMessage("已标记该技能完成定期回顾");
     await loadDashboardData();
   }
 
@@ -267,6 +296,8 @@ export function OverviewView(props: OverviewViewProps): ReactElement {
     (item) => item.asset.kind === "external",
   ).length;
   const compositeCount = activeUnarchived.filter((item) => item.asset.kind === "composite").length;
+  const assistantAsset =
+    allAssets.find((item) => item.asset.skillName === "skill-studio-assistant")?.asset ?? null;
 
   const healthIssueCount =
     doctorIssuesCount ??
@@ -292,10 +323,11 @@ export function OverviewView(props: OverviewViewProps): ReactElement {
         <section aria-label="首次启动资产库引导" className="ag-card ag-card--accent">
           <div>
             <h2 className="ag-section-title" style={{ fontSize: 17 }}>
-              欢迎使用 Skill Studio — 创建或关联本地个人资产库
+              欢迎使用 Skill Studio — 创建或打开您的本地技能库
             </h2>
             <p className="ag-section-subtitle">
-              支持任意本地普通目录（无需预先初始化 Git 或登录任何云端账号），所有核心能力离线可用。
+              选择一个普通本地文件夹即可集中收纳、体检和一键开关所有 AI 技能（无需预先配置 Git
+              或登录任何云端账号）。
             </p>
           </div>
 
@@ -322,7 +354,7 @@ export function OverviewView(props: OverviewViewProps): ReactElement {
             style={{ maxWidth: 640 }}
           >
             <label className="ag-field">
-              <span className="ag-field__label">资产库目录路径</span>
+              <span className="ag-field__label">技能库文件夹位置</span>
               <div className="ag-row">
                 <input
                   aria-label="资产库目录路径"
@@ -342,7 +374,7 @@ export function OverviewView(props: OverviewViewProps): ReactElement {
 
             {onboardingMode === "init" ? (
               <label className="ag-field">
-                <span className="ag-field__label">资产库名称（可选）</span>
+                <span className="ag-field__label">技能库显示名称（可选）</span>
                 <input
                   aria-label="资产库名称"
                   type="text"
@@ -362,57 +394,102 @@ export function OverviewView(props: OverviewViewProps): ReactElement {
           </form>
         </section>
       ) : (
-        <section aria-label="当前资产库统计概览" className="ag-metric-grid">
-          <div className="ag-metric-card">
-            <div className="ag-row-between">
-              <span className="ag-metric-label">当前活动资产库</span>
-              <StatusBadge tone={activeLibrary.isGitRepo ? "primary" : "neutral"}>
-                {activeLibrary.isGitRepo
-                  ? "已关联 Git 仓库"
-                  : "非 Git 普通目录（本地功能完整可用）"}
-              </StatusBadge>
+        <>
+          <section aria-label="当前资产库统计概览" className="ag-metric-grid">
+            <div className="ag-metric-card">
+              <div className="ag-row-between">
+                <span className="ag-metric-label">当前使用的技能库</span>
+                <StatusBadge tone={activeLibrary.isGitRepo ? "primary" : "neutral"}>
+                  {activeLibrary.isGitRepo
+                    ? "已关联 Git 仓库"
+                    : "非 Git 普通目录（本地功能完整可用）"}
+                </StatusBadge>
+              </div>
+              <div className="ag-metric-value" style={{ fontSize: 18 }}>
+                {activeLibrary.displayName}
+              </div>
+              <TechnicalDetailsDisclosure
+                summaryLabel="查看文件夹位置"
+                items={[{ label: "技能库文件夹", value: activeLibrary.rootPath }]}
+              />
             </div>
-            <div className="ag-metric-value" style={{ fontSize: 18 }}>
-              {activeLibrary.displayName}
-            </div>
-            <div className="ag-muted ag-mono ag-break-all">{activeLibrary.rootPath}</div>
-          </div>
 
-          <div className="ag-metric-card">
-            <span className="ag-metric-label">受管资产分类统计</span>
-            <div className="ag-metric-value">{activeUnarchived.length} 项日常维护</div>
-            <div className="ag-metric-meta">
-              <span>
-                自研 {nativeCount} · 改编 {adaptedCount} · 第三方 {externalManagedCount} · 工作流{" "}
-                {compositeCount} · 已归档 {archivedCount}
-              </span>
+            <div className="ag-metric-card">
+              <span className="ag-metric-label">已收录技能统计</span>
+              <div className="ag-metric-value">{activeUnarchived.length} 项使用或备用中</div>
+              <div className="ag-metric-meta">
+                <span>
+                  自建 {nativeCount} · 我的修改版 {adaptedCount} · 收藏原版 {externalManagedCount} ·
+                  工作流 {compositeCount} · 已归档 {archivedCount}
+                </span>
+              </div>
             </div>
-          </div>
 
-          <div className="ag-metric-card">
+            <div className="ag-metric-card">
+              <div className="ag-row-between">
+                <span className="ag-metric-label">健康与更新提醒</span>
+                <StatusBadge tone={healthIssueCount > 0 ? "danger" : "success"}>
+                  {healthIssueCount > 0 ? "建议查看" : "状态良好"}
+                </StatusBadge>
+              </div>
+              <div className="ag-metric-value">{healthIssueCount} 项待留意</div>
+              <div className="ag-metric-meta">
+                <span>
+                  可更新提醒 {pendingUpdateAlertsCount} · 定期回顾提醒 {reviewQueue.length}
+                </span>
+              </div>
+            </div>
+          </section>
+
+          <section aria-label="对话窗技能管家助手" className="ag-card">
             <div className="ag-row-between">
-              <span className="ag-metric-label">健康提醒与待更新</span>
-              <StatusBadge tone={healthIssueCount > 0 ? "danger" : "success"}>
-                {healthIssueCount > 0 ? "需关注" : "环境正常"}
-              </StatusBadge>
+              <div>
+                <div className="ag-row">
+                  <StudioIcon name="sparkles" size={16} />
+                  <h2 className="ag-section-title">对话窗配套“技能管家”助手</h2>
+                  {assistantAsset ? (
+                    <StatusBadge tone="success">已加入当前技能库</StatusBadge>
+                  ) : (
+                    <StatusBadge tone="neutral">尚未添加</StatusBadge>
+                  )}
+                </div>
+                <p className="ag-section-subtitle">
+                  把内置的“技能管家”（<code>skill-studio-assistant</code>
+                  ）加进技能库并开启后，您可以在 Codex、Claude Code 或 Antigravity
+                  聊天窗里直接用自然语言盘点已装技能、执行安全体检或预览开关常用组合。
+                </p>
+              </div>
+              <div className="ag-row">
+                {assistantAsset ? (
+                  <button
+                    type="button"
+                    onClick={() => onOpenAssetInLibrary(assistantAsset.assetId)}
+                    className="ag-btn ag-btn--sm"
+                  >
+                    去详情页一键开启
+                  </button>
+                ) : null}
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => void handleInstallAssistant()}
+                  className="ag-btn ag-btn--primary ag-btn--sm"
+                >
+                  {assistantAsset ? "同步更新内置版本" : "一键添加‘技能管家’到技能库"}
+                </button>
+              </div>
             </div>
-            <div className="ag-metric-value">{healthIssueCount} 项健康异常</div>
-            <div className="ag-metric-meta">
-              <span>
-                待处理更新提醒 {pendingUpdateAlertsCount} · 待定期回顾 {reviewQueue.length}
-              </span>
-            </div>
-          </div>
-        </section>
+          </section>
+        </>
       )}
 
       <section aria-label="本机多宿主只读扫描面板" className="ag-card">
         <div className="ag-section-header">
           <div>
-            <h2 className="ag-section-title">全机宿主安装归属扫描（纯只读）</h2>
+            <h2 className="ag-section-title">本机 AI 工具技能使用情况扫描（只读不改文件）</h2>
             <p className="ag-section-subtitle">
-              现场核验 OpenAI Codex、Anthropic Claude Code、Google Antigravity
-              与共享目录，不修改任何现有文件
+              自动查看 OpenAI Codex、Anthropic Claude Code、Google Antigravity
+              与共用目录里当前装了哪些技能（自动跳过顶层零散说明文件）
             </p>
           </div>
           <button
@@ -428,18 +505,18 @@ export function OverviewView(props: OverviewViewProps): ReactElement {
 
         {!scanResult || scanResult.evaluations.length === 0 ? (
           <p className="ag-muted" style={{ margin: 0 }}>
-            当前受支持宿主目录中尚未检出已安装的 Skill 条目。
+            当前电脑的 AI 工具目录中还没有发现已开启的技能。
           </p>
         ) : (
           <div className="ag-table-wrap">
             <table aria-label="宿主扫描归属结果表" className="ag-table">
               <thead>
                 <tr>
-                  <th>宿主</th>
-                  <th>作用域</th>
-                  <th>Skill 名称</th>
-                  <th>归属状态</th>
-                  <th>宿主加载状态</th>
+                  <th>AI 工具</th>
+                  <th>作用范围</th>
+                  <th>技能名称</th>
+                  <th>管理状态</th>
+                  <th>工具识别状态</th>
                 </tr>
               </thead>
               <tbody>
@@ -478,7 +555,7 @@ export function OverviewView(props: OverviewViewProps): ReactElement {
           <div>
             <h2 className="ag-section-title">定期回顾清单（{reviewQueue.length} 项待复核）</h2>
             <p className="ag-section-subtitle">
-              区分收藏、查看、版本更新与人工复核记录；无宿主可靠证据时调用状态如实标记为“未知”。
+              帮您定期清理长期未看或未整理的收藏技能；没有工具真实日志时，调用记录如实标为“未知”。
             </p>
           </div>
 
@@ -496,12 +573,12 @@ export function OverviewView(props: OverviewViewProps): ReactElement {
                         {item.zhName ? `${item.zhName} (${item.skillName})` : item.skillName}
                       </div>
                       <div className="ag-muted" style={{ marginTop: 4 }}>
-                        距上次复核 {item.daysSinceLastActivity} 天 · 收藏:{" "}
+                        距上次整理 {item.daysSinceLastActivity} 天 · 收录日期:{" "}
                         <span className="ag-mono">{item.collectedAt.slice(0, 10)}</span> · 最近查看:{" "}
                         <span className="ag-mono">
                           {item.lastViewedAt ? item.lastViewedAt.slice(0, 10) : "未查看"}
                         </span>{" "}
-                        · 人工复核:{" "}
+                        · 上次整理:{" "}
                         <span className="ag-mono">
                           {item.lastReviewedAt ? item.lastReviewedAt.slice(0, 10) : "未复核"}
                         </span>{" "}

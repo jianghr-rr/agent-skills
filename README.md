@@ -8,16 +8,16 @@
 
 **Skill Studio** 将个人 Skill 管理软件与用户个人资产库物理分离（无需云端账户、不强制绑定 Git、首期不接入任何 AI/Embedding 服务），桌面端主进程与 `skill-studio` CLI 在进程内共享同一套领域管理引擎 `@skill-studio/engine`：
 
-- **独立资产身份与四层存储**：基于 `ast_<ulid>` 支持多个同名资产（不同来源、本地改编、开发源码与稳定快照）在资产库并存；用户资产库纯文本清单（L1）、应用受管版本与稳定快照存储（L2）、`node:sqlite` 本地个人中文备注/标签/回顾/绑定数据（L3）与现场宿主软链核验及无凭据离线备份包（L4）物理分治。
-- **全生命周期安全闭环**：来源关注订阅与按需勾选收藏、三端宿主与项目级启停预览（共享物理目录自动去重、受管同名确认后一步原子切换、未接管外部资产严禁覆盖）、单资产子路径粒度更新检查与四级更新策略（标准/谨慎/锁定/暂停）及单项回退。
-- **开发/稳定双态、存量纳管、两层工作流与可选 Git 助手**：自研与改编开发态编辑零污染已启用稳定快照；外部安装来源可信度分级、无损副本导入与可回滚显式接管（`Adopt`）；两层有向无环图（DAG）组合工作流可视化拖拽编排与手写双模式协同（外部手改 SHA-256 冲突暂停保护）；六类只读健康检查（`Doctor`）、零凭据离线完整备份恢复及可选勾选文件 Git 同步助手（复杂合并冲突立即安全停机）。
-- **未核实外部能力诚实边界**：对宿主实际加载细节与真实调用统计等缺乏可靠实证的信息，界面、CLI 与文档统一诚实标记为 `unknown` / `尚未确认`，详见[多宿主兼容性矩阵](docs/host-compatibility.md)与 [Skill Studio PRD](docs/skill-studio/PRD.md)。
+- **独立资产身份与四层存储**：基于 `ast_<ulid>` 支持多个同名资产（不同来源、本地改编、开发源码与稳定快照）在资产库并存；用户资产库纯文本清单（L1，含随库保存的 `presets.json` 常用技能组合）、应用受管版本与正式版快照存储（L2）、`node:sqlite` 本地个人中文备注/标签/回顾/绑定数据（L3）与现场宿主软链核验及无凭据离线备份包（L4）物理分治。
+- **全生命周期安全闭环与双轨三档体检**：来源关注订阅与按需勾选收藏、入库与保存正式版前的三档安全与质量体检（`fatal` 硬拦截、`security` 外部显式勾选风险只读隔离/自建硬拦截、`compat` 跨端兼容提醒）、详情页与工具矩阵原位一键智能开关（无冲突无连带即时生效，有共用目录或同名版本自动弹窗确认）、“常用技能组合（Preset）”增量套用与批量关闭、去隐私 `.zip` 分享包导出与 `.zip` / `skills-lock.json` 安全只入库导入。
+- **结构化阅读、中文模板创作与配套“技能管家”**：深浅色双主题与主从分栏工作台、顶部通俗技能说明书概览卡与完整 GFM Markdown 排版阅读器、3 类中文起步模板与草稿文件树增删改名、两层有向无环图（DAG）组合工作流编排、七类只读健康检查（`Doctor`）、零凭据离线完整备份恢复、可选勾选文件 Git 同步助手，以及一键安装至技能库的对话窗配套自管理技能 `skill-studio-assistant`。
+- **未核实外部能力诚实边界**：对宿主实际加载细节与真实调用统计等缺乏可靠实证的信息，界面、CLI 与文档统一诚实标记为 `unknown` / `尚未确认`，详见[多宿主兼容性矩阵](docs/host-compatibility.md)、[Skill Studio PRD](docs/skill-studio/PRD.md) 与[核心基础管理模块与通俗化升级 PRD](docs/skill-studio/foundations-v2-prd.md)。
 
 ```bash
 pnpm studio:build                            # 构建共享契约、管理引擎、CLI 与 Electron 桌面端
-pnpm studio:cli -- --help                    # 调用 skill-studio 统一命令行入口
+pnpm studio:cli -- --help                    # 调用 skill-studio 统一命令行入口（含 audit / preset / share / assistant）
 pnpm studio:desktop:dev                      # 启动 Skill Studio 桌面应用开发环境
-pnpm test:e2e                                # 在隔离临时沙箱运行 Playwright Electron E2E-01~E2E-11
+pnpm test:e2e                                # 在隔离临时沙箱运行 Playwright Electron E2E-01~E2E-13
 pnpm --filter @skill-studio/desktop run build:mac  # 打包 macOS 独立桌面应用产物 (.app)
 ```
 

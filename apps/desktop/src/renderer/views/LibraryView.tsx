@@ -1,13 +1,19 @@
 import type {
   AssetId,
   AssetKind,
+  AssetManifestEntry,
+  AssetStructuredOverview,
   HostEnablementEvaluation,
+  NativeTemplateId,
   RegisteredLibrary,
 } from "@skill-studio/shared";
 import { type FormEvent, type ReactElement, useCallback, useEffect, useRef, useState } from "react";
 import { ExternalInstallationsPanel } from "../components/ExternalAdoptModal";
+import { ShareImportModal } from "../components/ShareImportModal";
 import { SkillEditorPanel } from "../components/SkillEditorPanel";
+import { SkillOverviewCard } from "../components/SkillOverviewCard";
 import { type SemanticBadgeTone, StatusBadge, StudioIcon } from "../components/StudioIcons";
+import { TechnicalDetailsDisclosure } from "../components/TechnicalDetailsDisclosure";
 import type { EnrichedAssetViewItem } from "./OverviewView";
 
 type LibraryFilterTab =
@@ -20,6 +26,7 @@ interface AssetDetailResponse extends EnrichedAssetViewItem {
     readonly workflowSkillName: string;
     readonly slotKey: string;
   }>;
+  readonly overview?: AssetStructuredOverview;
 }
 
 interface RemoveAssetPlanResponse {
@@ -44,18 +51,18 @@ interface RemoveAssetPlanResponse {
 
 const FILTER_TABS: ReadonlyArray<{ id: LibraryFilterTab; label: string }> = [
   { id: "all", label: "全部" },
-  { id: "native", label: "自研" },
-  { id: "external", label: "第三方" },
-  { id: "adapted", label: "本地改编" },
+  { id: "native", label: "自建" },
+  { id: "external", label: "收藏原版" },
+  { id: "adapted", label: "我的修改版" },
   { id: "composite", label: "组合工作流" },
   { id: "unmanaged-external", label: "外部安装" },
   { id: "archived", label: "已归档" },
 ];
 
 const KIND_LABELS: Readonly<Record<AssetKind, string>> = {
-  native: "自研",
-  adapted: "本地改编",
-  external: "第三方原版（只读）",
+  native: "自建",
+  adapted: "我的修改版",
+  external: "收藏原版（只读）",
   composite: "组合工作流",
 };
 
@@ -84,6 +91,7 @@ export function LibraryView(props: LibraryViewProps): ReactElement {
     initialSelectedAssetId ?? null,
   );
   const [selectedDetail, setSelectedDetail] = useState<AssetDetailResponse | null>(null);
+  const [editorSelectedFile, setEditorSelectedFile] = useState<string | null>(null);
 
   const [zhName, setZhName] = useState("");
   const [purposeSummary, setPurposeSummary] = useState("");
@@ -93,8 +101,10 @@ export function LibraryView(props: LibraryViewProps): ReactElement {
   const [archiveDisableChecked, setArchiveDisableChecked] = useState(false);
 
   const [removePlan, setRemovePlan] = useState<RemoveAssetPlanResponse | null>(null);
+  const [importModalOpen, setImportModalOpen] = useState(false);
 
   const [newSkillName, setNewSkillName] = useState("");
+  const [newSkillTemplate, setNewSkillTemplate] = useState<NativeTemplateId>("guidance");
   const [newSkillDescription, setNewSkillDescription] = useState("");
 
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
@@ -168,6 +178,7 @@ export function LibraryView(props: LibraryViewProps): ReactElement {
   }, [initialSelectedAssetId]);
 
   useEffect(() => {
+    setEditorSelectedFile(null);
     if (selectedAssetId && activeLibrary) {
       void loadSelectedDetail(selectedAssetId);
     } else {
@@ -197,7 +208,7 @@ export function LibraryView(props: LibraryViewProps): ReactElement {
     });
 
     if (!resp.ok) {
-      setErrorMessage(resp.error?.message ?? "保存个人知识失败");
+      setErrorMessage(resp.error?.message ?? "保存个人备注失败");
       return;
     }
 
@@ -219,7 +230,7 @@ export function LibraryView(props: LibraryViewProps): ReactElement {
         setErrorMessage(resp.error?.message ?? "取消归档失败");
         return;
       }
-      setStatusMessage("已恢复该资产至日常维护视图");
+      setStatusMessage("已恢复该技能至日常列表");
     } else {
       const resp = await window.skillStudio.invoke("asset:archive", {
         assetId,
@@ -244,7 +255,7 @@ export function LibraryView(props: LibraryViewProps): ReactElement {
       assetId: selectedDetail.asset.assetId,
     });
     if (!resp.ok || !resp.data) {
-      setErrorMessage(resp.error?.message ?? "生成移除预览计划失败");
+      setErrorMessage(resp.error?.message ?? "生成移除预览失败");
       return;
     }
     setRemovePlan(resp.data);
@@ -258,10 +269,10 @@ export function LibraryView(props: LibraryViewProps): ReactElement {
       planDigest: removePlan.planDigest,
     });
     if (!resp.ok) {
-      setErrorMessage(resp.error?.message ?? "移除受管资产失败");
+      setErrorMessage(resp.error?.message ?? "移除技能失败");
       return;
     }
-    setStatusMessage(`已安全移除资产：${removePlan.skillName}`);
+    setStatusMessage(`已从技能库移除：${removePlan.skillName}`);
     setRemovePlan(null);
     setSelectedAssetId(null);
     setSelectedDetail(null);
@@ -279,15 +290,14 @@ export function LibraryView(props: LibraryViewProps): ReactElement {
       skillName: newSkillName.trim(),
       kind: "native",
       authoringMode: "handwritten",
+      templateId: newSkillTemplate,
       ...(newSkillDescription.trim() ? { description: newSkillDescription.trim() } : {}),
     });
     if (!resp.ok || !resp.data) {
-      setErrorMessage(resp.error?.message ?? "新建自研资产失败");
+      setErrorMessage(resp.error?.message ?? "新建技能失败");
       return;
     }
-    setStatusMessage(
-      `已新建自研资产：${resp.data.asset.skillName}（${resp.data.asset.sourceRef}）`,
-    );
+    setStatusMessage(`已新建技能：${resp.data.asset.skillName}（${resp.data.asset.sourceRef}）`);
     setNewSkillName("");
     setNewSkillDescription("");
     await loadAssets();
@@ -295,10 +305,62 @@ export function LibraryView(props: LibraryViewProps): ReactElement {
     await onDataMutated();
   }
 
+  async function handleExportSelectedZip(): Promise<void> {
+    if (!selectedDetail) return;
+    setErrorMessage(null);
+    setStatusMessage(null);
+    const pickResp = await window.skillStudio.invoke<{
+      canceled: boolean;
+      filePath: string | null;
+    }>("dialog:saveFile", {
+      title: "导出干净 .zip 技能分享包",
+      defaultPath: `${selectedDetail.asset.skillName}.skill-share.zip`,
+      filters: [{ name: "ZIP 技能分享包 (.zip)", extensions: ["zip"] }],
+    });
+    if (!pickResp.ok || !pickResp.data || pickResp.data.canceled || !pickResp.data.filePath) {
+      return;
+    }
+
+    const expResp = await window.skillStudio.invoke<{
+      outputZipPath: string;
+      exportedSkills: Array<{ skillName: string }>;
+    }>("share:exportZip", {
+      outputZipPath: pickResp.data.filePath,
+      assetIds: [selectedDetail.asset.assetId],
+    });
+    if (!expResp.ok || !expResp.data) {
+      setErrorMessage(expResp.error?.message ?? "导出 .zip 分享包失败");
+      return;
+    }
+    setStatusMessage(
+      `已导出干净 .zip 分享包：${expResp.data.exportedSkills.map((s) => s.skillName).join(", ")}（已自动剔除私人备注、标签与本机路径）`,
+    );
+  }
+
+  async function handleImportedAssets(importedAssets: AssetManifestEntry[]): Promise<void> {
+    setImportModalOpen(false);
+    await loadAssets();
+    if (importedAssets[0]) {
+      setSelectedAssetId(importedAssets[0].assetId);
+    }
+    setStatusMessage(
+      `已收进我的技能库（共 ${importedAssets.length} 项：${importedAssets.map((a) => a.skillName).join("、")}，尚未在任何 AI 工具中自动开启）`,
+    );
+    await onDataMutated();
+  }
+
   async function handleAssetForked(newAssetId: AssetId, sourceRef: string): Promise<void> {
-    setStatusMessage(`已创建本地改编副本：${sourceRef}`);
+    setStatusMessage(`已创建我的修改版：${sourceRef}`);
     await loadAssets();
     setSelectedAssetId(newAssetId);
+    await onDataMutated();
+  }
+
+  async function handleEditorOrCardMutated(): Promise<void> {
+    await loadAssets();
+    if (selectedAssetId) {
+      await loadSelectedDetail(selectedAssetId);
+    }
     await onDataMutated();
   }
 
@@ -306,7 +368,7 @@ export function LibraryView(props: LibraryViewProps): ReactElement {
     return (
       <div className="ag-card">
         <p className="ag-secondary" style={{ margin: 0 }}>
-          尚未激活本地个人资产库，请先在“概览”页创建或关联资产库，或切换至“外部安装”分栏查看本机只读扫描结果。
+          尚未打开本地技能库，请先在“概览”页创建或打开技能库，或切换至“外部安装”分栏查看电脑里原有的技能。
         </p>
       </div>
     );
@@ -334,19 +396,29 @@ export function LibraryView(props: LibraryViewProps): ReactElement {
             <div className="ag-row">
               <input
                 aria-label="新资产 Skill 名称"
-                placeholder="新 Skill 名称（小写短横线）"
+                placeholder="新技能英文名（如 team-review）"
                 value={newSkillName}
                 onChange={(e) => setNewSkillName(e.target.value)}
                 className="ag-input ag-mono"
-                style={{ width: 220 }}
+                style={{ width: 205 }}
               />
+              <select
+                aria-label="选择新建模板"
+                value={newSkillTemplate}
+                onChange={(e) => setNewSkillTemplate(e.target.value as NativeTemplateId)}
+                className="ag-select"
+              >
+                <option value="guidance">模板：纯说明指导型</option>
+                <option value="scaffold">模板：项目模板与资料型</option>
+                <option value="automation">模板：带自动化脚本型</option>
+              </select>
               <input
                 aria-label="新资产描述"
-                placeholder="简要描述（可选）"
+                placeholder="一句话描述什么时候用到它（可选）"
                 value={newSkillDescription}
                 onChange={(e) => setNewSkillDescription(e.target.value)}
                 className="ag-input"
-                style={{ flex: 1, minWidth: 180 }}
+                style={{ flex: 1, minWidth: 160 }}
               />
               <button
                 type="submit"
@@ -355,6 +427,9 @@ export function LibraryView(props: LibraryViewProps): ReactElement {
               >
                 <StudioIcon name="plus" size={14} />
                 <span>新建自研资产</span>
+              </button>
+              <button type="button" onClick={() => setImportModalOpen(true)} className="ag-btn">
+                导入 .zip / 清单...
               </button>
             </div>
           </form>
@@ -417,7 +492,7 @@ export function LibraryView(props: LibraryViewProps): ReactElement {
           >
             {assets.length === 0 ? (
               <p className="ag-muted" style={{ margin: 8 }}>
-                当前筛选条件下暂无匹配的技能资产。
+                当前筛选条件下还没有技能，可在上方新建或导入。
               </p>
             ) : (
               assets.map((item) => {
@@ -435,10 +510,15 @@ export function LibraryView(props: LibraryViewProps): ReactElement {
                           ? `${item.personalMeta.zhName} (${item.asset.skillName})`
                           : item.asset.skillName}
                       </strong>
-                      <StatusBadge tone={KIND_TONES[item.asset.kind]}>
-                        {KIND_LABELS[item.asset.kind]}
-                        {item.personalMeta.isArchived ? " · 已归档" : ""}
-                      </StatusBadge>
+                      <div className="ag-row" style={{ gap: 4 }}>
+                        {item.asset.securityRiskAcknowledgedAt ? (
+                          <StatusBadge tone="danger">含安全风险</StatusBadge>
+                        ) : null}
+                        <StatusBadge tone={KIND_TONES[item.asset.kind]}>
+                          {KIND_LABELS[item.asset.kind]}
+                          {item.personalMeta.isArchived ? " · 已归档" : ""}
+                        </StatusBadge>
+                      </div>
                     </div>
 
                     {item.personalMeta.purposeSummary ? (
@@ -467,12 +547,22 @@ export function LibraryView(props: LibraryViewProps): ReactElement {
                   从左侧列表选择一项技能资产
                 </strong>
                 <span className="ag-muted">
-                  可在右侧独立工作台内同屏维护个人中文知识备注、浏览文件树、编辑预览 SKILL.md
-                  并发布稳定快照。
+                  右侧会展示通俗易懂的技能说明书、原位一键开关、个人中文备注以及完整排版的文档阅读与编辑器。
                 </span>
               </div>
             ) : (
               <>
+                {selectedDetail.overview ? (
+                  <SkillOverviewCard
+                    asset={selectedDetail.asset}
+                    overview={selectedDetail.overview}
+                    activeEnablements={selectedDetail.activeEnablements}
+                    onSelectFileInEditor={(relPath) => setEditorSelectedFile(relPath)}
+                    onExportZip={handleExportSelectedZip}
+                    onMutated={handleEditorOrCardMutated}
+                  />
+                ) : null}
+
                 <aside aria-label="资产详情与个人知识抽屉" className="ag-card">
                   <div className="ag-section-header">
                     <div>
@@ -480,8 +570,8 @@ export function LibraryView(props: LibraryViewProps): ReactElement {
                         {selectedDetail.personalMeta.zhName || selectedDetail.asset.skillName}
                       </h2>
                       <div className="ag-muted" style={{ marginTop: 3 }}>
-                        英文名: <code>{selectedDetail.asset.skillName}</code> · ID:{" "}
-                        <code>{selectedDetail.asset.assetId}</code>
+                        英文标识: <code>{selectedDetail.asset.skillName}</code>
+                        （以下个人备注仅保存在您的技能库，导出分享包时会自动剥离）
                       </div>
                     </div>
 
@@ -495,8 +585,8 @@ export function LibraryView(props: LibraryViewProps): ReactElement {
                         }
                       >
                         {selectedDetail.asset.authoringMode === "readonly"
-                          ? "只读原版（个人知识独立保存）"
-                          : "可编辑源码资产"}
+                          ? "原版只读（备注可随时改）"
+                          : "可自由修改草稿"}
                       </StatusBadge>
                       <StatusBadge
                         tone={
@@ -593,7 +683,7 @@ export function LibraryView(props: LibraryViewProps): ReactElement {
                               checked={archiveDisableChecked}
                               onChange={(e) => setArchiveDisableChecked(e.target.checked)}
                             />
-                            <span>归档并同时停用宿主启用项</span>
+                            <span>归档时一并在工具里关闭</span>
                           </label>
                         ) : null}
 
@@ -627,8 +717,9 @@ export function LibraryView(props: LibraryViewProps): ReactElement {
                   skillName={selectedDetail.asset.skillName}
                   kind={selectedDetail.asset.kind}
                   authoringMode={selectedDetail.asset.authoringMode}
+                  externalSelectedFile={editorSelectedFile}
                   onAssetForked={handleAssetForked}
-                  onMutated={onDataMutated}
+                  onMutated={handleEditorOrCardMutated}
                 />
               </>
             )}
@@ -645,7 +736,7 @@ export function LibraryView(props: LibraryViewProps): ReactElement {
         >
           <div className="ag-modal">
             <h3 className="ag-modal__title">
-              移除受管资产预览：<code>{removePlan.skillName}</code>
+              从技能库移除确认：<code>{removePlan.skillName}</code>
             </h3>
 
             {!removePlan.canRemove ? (
@@ -655,7 +746,7 @@ export function LibraryView(props: LibraryViewProps): ReactElement {
                   <ul style={{ margin: "4px 0 0", paddingLeft: 18 }}>
                     {removePlan.blockingEnablements.map((item) => (
                       <li key={item.installPath}>
-                        仍在宿主启用：{item.hostId} (<code>{item.installPath}</code>)
+                        仍在工具中开启：{item.hostId} (<code>{item.installPath}</code>)
                       </li>
                     ))}
                   </ul>
@@ -664,8 +755,7 @@ export function LibraryView(props: LibraryViewProps): ReactElement {
                   <ul style={{ margin: "4px 0 0", paddingLeft: 18 }}>
                     {removePlan.blockingWorkflows.map((wf) => (
                       <li key={`${wf.workflowAssetId}:${wf.slotKey}`}>
-                        仍被组合工作流引用：{wf.workflowSkillName} (
-                        <code>{wf.workflowAssetId}</code>)
+                        仍被组合工作流使用：{wf.workflowSkillName}
                       </li>
                     ))}
                   </ul>
@@ -674,15 +764,15 @@ export function LibraryView(props: LibraryViewProps): ReactElement {
             ) : (
               <div className="ag-subcard">
                 <p className="ag-secondary" style={{ margin: 0 }}>
-                  预检通过（无活跃宿主启用、无组合工作流反向引用），将清理以下受管目录与元数据：
+                  检查通过（未在任何工具中开启、也未被工作流依赖），确认后将从当前技能库中永久删除此技能。
                 </p>
-                <ul style={{ margin: 0, paddingLeft: 18 }}>
-                  {removePlan.filesToRemove.map((f) => (
-                    <li key={f} className="ag-mono ag-break-all" style={{ fontSize: 12 }}>
-                      {f}
-                    </li>
-                  ))}
-                </ul>
+                <TechnicalDetailsDisclosure
+                  summaryLabel="查看即将清理的文件路径"
+                  items={removePlan.filesToRemove.map((f, idx) => ({
+                    label: `清理项 ${idx + 1}`,
+                    value: f,
+                  }))}
+                />
               </div>
             )}
 
@@ -702,6 +792,13 @@ export function LibraryView(props: LibraryViewProps): ReactElement {
             </div>
           </div>
         </div>
+      ) : null}
+
+      {importModalOpen ? (
+        <ShareImportModal
+          onClose={() => setImportModalOpen(false)}
+          onImported={handleImportedAssets}
+        />
       ) : null}
     </div>
   );

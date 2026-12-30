@@ -3,6 +3,7 @@ import {
   AssetIdSchema,
   LibraryIdSchema,
   LockEntryIdSchema,
+  PresetIdSchema,
   SnapshotIdSchema,
   SourceIdSchema,
 } from "../ids.js";
@@ -113,6 +114,7 @@ export const AssetManifestEntrySchema = z
     activeStableSnapshotId: SnapshotIdSchema.nullable().default(null),
     updatePolicy: UpdatePolicySchema.default("inherit"),
     portableDependencies: z.array(PortableDependencySlotSchema).optional(),
+    securityRiskAcknowledgedAt: IsoDateTimeSchema.optional(),
     createdAt: IsoDateTimeSchema,
     updatedAt: IsoDateTimeSchema,
   })
@@ -129,6 +131,13 @@ export const AssetManifestEntrySchema = z
         code: "custom",
         path: ["authoringMode"],
         message: '非 external 资产的 authoringMode 不得为 "readonly"',
+      });
+    }
+    if (entry.kind !== "external" && entry.securityRiskAcknowledgedAt !== undefined) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["securityRiskAcknowledgedAt"],
+        message: "仅第三方只读资产 (external) 允许记录外部安全风险知情确认时间",
       });
     }
   });
@@ -418,6 +427,7 @@ export const DOCTOR_ISSUE_CATEGORIES = [
   "duplicate-physical-copies",
   "host-precedence-shadowing",
   "missing-or-conflicting-dependency",
+  "skill-security-or-integrity-risk",
 ] as const;
 export type DoctorIssueCategory = (typeof DOCTOR_ISSUE_CATEGORIES)[number];
 export const DoctorIssueCategorySchema = z.enum(DOCTOR_ISSUE_CATEGORIES);
@@ -463,3 +473,110 @@ export const StudioPreferencesSchema = z.object({
 });
 
 export type StudioPreferences = z.infer<typeof StudioPreferencesSchema>;
+
+// --- 2.9 3-Tier Dual-Track Skill Audit, Templates, Structured Overview & Portable Presets (Feature 023) ---
+
+export const SKILL_AUDIT_TIERS = ["fatal", "security", "compat"] as const;
+export type SkillAuditTier = (typeof SKILL_AUDIT_TIERS)[number];
+export const SkillAuditTierSchema = z.enum(SKILL_AUDIT_TIERS);
+
+export const SKILL_AUDIT_HIGHEST_LEVELS = ["pass", "compat", "security", "fatal"] as const;
+export type SkillAuditHighestLevel = (typeof SKILL_AUDIT_HIGHEST_LEVELS)[number];
+export const SkillAuditHighestLevelSchema = z.enum(SKILL_AUDIT_HIGHEST_LEVELS);
+
+export const SkillAuditIssueSchema = z.object({
+  ruleId: z.string().trim().min(1),
+  tier: SkillAuditTierSchema,
+  severity: z.enum(["error", "warning"]),
+  file: z.string().trim().min(1),
+  line: z.number().int().min(1).optional(),
+  title: z.string().trim().min(1),
+  message: z.string().trim().min(1),
+  remediation: z.string().trim().min(1),
+});
+
+export type SkillAuditIssue = z.infer<typeof SkillAuditIssueSchema>;
+
+export const SkillAuditReportSchema = z.object({
+  skillName: z.string().trim().min(1),
+  highestLevel: SkillAuditHighestLevelSchema,
+  canCollectExternal: z.boolean(),
+  requiresSecurityAcknowledgement: z.boolean(),
+  canPublishNative: z.boolean(),
+  canPublishNativeWithWarnings: z.boolean(),
+  compatLabels: z.array(z.string().min(1)),
+  issues: z.array(SkillAuditIssueSchema),
+});
+
+export type SkillAuditReport = z.infer<typeof SkillAuditReportSchema>;
+
+export const NATIVE_TEMPLATE_IDS = ["guidance", "scaffold", "automation"] as const;
+export type NativeTemplateId = (typeof NATIVE_TEMPLATE_IDS)[number];
+export const NativeTemplateIdSchema = z.enum(NATIVE_TEMPLATE_IDS);
+
+export const AssetStructuredOverviewSchema = z.object({
+  summary: z.string(),
+  invocationMode: z.enum(["auto", "explicit"]),
+  invocationLabel: z.string().min(1),
+  referenceFiles: z.array(z.string().min(1)),
+  scriptFiles: z.array(z.string().min(1)),
+  resourceFiles: z.array(z.string().min(1)),
+  totalFileCount: z.number().int().min(0),
+  audit: SkillAuditReportSchema,
+});
+
+export type AssetStructuredOverview = z.infer<typeof AssetStructuredOverviewSchema>;
+
+export const PresetMemberItemSchema = z.object({
+  assetId: AssetIdSchema,
+  skillName: SkillNameSchema,
+});
+
+export type PresetMemberItem = z.infer<typeof PresetMemberItemSchema>;
+
+export const SkillPresetSchema = z
+  .object({
+    presetId: PresetIdSchema,
+    name: z.string().trim().min(1, "常用组合名称不能为空").max(80, "常用组合名称最多 80 个字符"),
+    description: z.string().trim().max(240, "常用组合说明最多 240 个字符").optional(),
+    items: z
+      .array(PresetMemberItemSchema)
+      .min(1, "常用组合至少需要包含 1 个技能")
+      .max(100, "单个常用组合最多包含 100 个技能"),
+    createdAt: IsoDateTimeSchema,
+    updatedAt: IsoDateTimeSchema,
+  })
+  .superRefine((preset, ctx) => {
+    const seenAssets = new Set<string>();
+    const seenNames = new Set<string>();
+    for (let i = 0; i < preset.items.length; i++) {
+      const item = preset.items[i];
+      if (!item) continue;
+      if (seenAssets.has(item.assetId)) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["items", i, "assetId"],
+          message: `常用组合内不可重复添加同一技能资产 (${item.skillName})`,
+        });
+      }
+      seenAssets.add(item.assetId);
+
+      if (seenNames.has(item.skillName)) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["items", i, "skillName"],
+          message: `同一常用组合内不可同时包含两个同名技能 "${item.skillName}"（同一工具目录同名唯一）`,
+        });
+      }
+      seenNames.add(item.skillName);
+    }
+  });
+
+export type SkillPreset = z.infer<typeof SkillPresetSchema>;
+
+export const PresetsFileSchema = z.object({
+  schemaVersion: z.literal(SKILL_STUDIO_SCHEMA_VERSION),
+  presets: z.array(SkillPresetSchema),
+});
+
+export type PresetsFile = z.infer<typeof PresetsFileSchema>;

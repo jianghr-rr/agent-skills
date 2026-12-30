@@ -1,3 +1,4 @@
+import fs from "node:fs";
 import path from "node:path";
 import {
   STUDIO_HOST_IDS,
@@ -18,6 +19,11 @@ export interface StudioHostDescriptor {
   readonly isPrimaryHost: boolean;
   readonly globalRelativeSegments: readonly string[];
   readonly projectRelativeSegments: readonly string[];
+}
+
+export interface DetectedStudioHostDescriptor extends StudioHostDescriptor {
+  readonly detectedOnMachine: boolean;
+  readonly statusHint: string | null;
 }
 
 export interface HostPathResolutionContext {
@@ -71,6 +77,32 @@ export const STUDIO_HOST_REGISTRY: Readonly<Record<StudioHostId, StudioHostDescr
 
 export function listStudioHosts(): StudioHostDescriptor[] {
   return STUDIO_HOST_IDS.map((id) => STUDIO_HOST_REGISTRY[id]);
+}
+
+/**
+ * Non-intrusive read-only check for whether each supported AI host's config home exists on disk (`FR-011`).
+ * Never disables configuration when undetected; surfaces a gentle plain-Chinese hint instead.
+ */
+export function detectInstalledStudioHosts(homeDir: string): DetectedStudioHostDescriptor[] {
+  const resolvedHome = path.resolve(homeDir);
+  return STUDIO_HOST_IDS.map((id) => {
+    const desc = STUDIO_HOST_REGISTRY[id];
+    if (!desc.isPrimaryHost) {
+      return {
+        ...desc,
+        detectedOnMachine: true,
+        statusHint: null,
+      };
+    }
+    const topSegment = desc.globalRelativeSegments[0] ?? "";
+    const hostHomePath = topSegment ? path.join(resolvedHome, topSegment) : resolvedHome;
+    const detected = fs.existsSync(hostHomePath);
+    return {
+      ...desc,
+      detectedOnMachine: detected,
+      statusHint: detected ? null : "暂未检测到此工具（仍可提前配置）",
+    };
+  });
 }
 
 export function getStudioHostDescriptor(hostId: StudioHostId): StudioHostDescriptor {

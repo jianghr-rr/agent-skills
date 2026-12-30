@@ -9,6 +9,8 @@ import {
   LibraryAssetsFileSchema,
   type LibraryManifest,
   LibraryManifestSchema,
+  type PresetsFile,
+  PresetsFileSchema,
   SKILL_STUDIO_SCHEMA_VERSION,
   SkillNameSchema,
   type SourcesFile,
@@ -21,11 +23,13 @@ export const LIBRARY_MANIFEST_FILENAME = "skill-studio.library.json";
 export const SOURCES_FILENAME = "sources.json";
 export const LIBRARY_ASSETS_FILENAME = "library-assets.json";
 export const COLLECTIONS_LOCK_FILENAME = "collections.lock.json";
+export const PRESETS_FILENAME = "presets.json";
 
 const LIBRARY_MANIFEST_KEY_ORDER = ["schemaVersion", "libraryId", "name", "createdAt"] as const;
 const SOURCES_KEY_ORDER = ["schemaVersion", "sources"] as const;
 const LIBRARY_ASSETS_KEY_ORDER = ["schemaVersion", "defaultUpdatePolicy", "assets"] as const;
 const COLLECTIONS_LOCK_KEY_ORDER = ["schemaVersion", "entries"] as const;
+const PRESETS_KEY_ORDER = ["schemaVersion", "presets"] as const;
 
 function readJsonFileOrThrow(filePath: string, label: string): unknown {
   if (!fs.existsSync(filePath)) {
@@ -129,6 +133,27 @@ export function writeCollectionsLockFile(libraryRoot: string, file: CollectionsL
     filePath,
     { schemaVersion: validated.schemaVersion, entries: sortedEntries },
     COLLECTIONS_LOCK_KEY_ORDER,
+  );
+}
+
+export function readPresetsFile(libraryRoot: string): PresetsFile {
+  const filePath = path.join(path.resolve(libraryRoot), PRESETS_FILENAME);
+  if (!fs.existsSync(filePath)) {
+    return { schemaVersion: SKILL_STUDIO_SCHEMA_VERSION, presets: [] };
+  }
+  return PresetsFileSchema.parse(readJsonFileOrThrow(filePath, PRESETS_FILENAME));
+}
+
+export function writePresetsFile(libraryRoot: string, file: PresetsFile): void {
+  const validated = PresetsFileSchema.parse(file);
+  const sortedPresets = [...validated.presets].sort((a, b) =>
+    a.presetId < b.presetId ? -1 : a.presetId > b.presetId ? 1 : 0,
+  );
+  const filePath = path.join(path.resolve(libraryRoot), PRESETS_FILENAME);
+  writeJsonAtomicSync(
+    filePath,
+    { schemaVersion: validated.schemaVersion, presets: sortedPresets },
+    PRESETS_KEY_ORDER,
   );
 }
 

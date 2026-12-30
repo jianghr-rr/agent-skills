@@ -15,12 +15,14 @@ import {
   type LibraryId,
   type RegisteredLibrary,
   ReviewRecordSchema,
+  type SkillAuditReport,
   SkillNameSchema,
   StudioError,
 } from "@skill-studio/shared";
 import { rewriteSkillFrontmatterNameIfNeeded } from "../authoring/editor-service.js";
 import { validateManagedSkillDirectory } from "../authoring/snapshot-service.js";
 import type { StudioEngineContext } from "../context.js";
+import { auditSkillDirectory } from "../diagnostics/skill-audit-service.js";
 import {
   copyDirectorySafeSync,
   isPathInside,
@@ -51,6 +53,7 @@ export interface ImportExternalCopyResult {
   readonly installation: DiscoveredExternalInstallation;
   readonly asset: AssetManifestEntry;
   readonly lock: ExternalCollectionLock | null;
+  readonly audit: SkillAuditReport;
 }
 
 export interface AdoptPlan {
@@ -62,6 +65,8 @@ export interface AdoptPlan {
   readonly hostTargets: ExternalHostTarget[];
   readonly steps: string[];
   readonly canExecute: boolean;
+  readonly requiresSecurityAcknowledgement: boolean;
+  readonly audit: SkillAuditReport | null;
   readonly blockReason: string | null;
   readonly planDigest: string;
 }
@@ -111,6 +116,7 @@ function materializeExternalContent(
     skillName: string;
     kind: ExternalResultingKind;
     publishInitialSnapshot: boolean;
+    securityRiskAcknowledged?: boolean;
     nowIso: string;
   },
 ): MaterializedAsset {
@@ -119,13 +125,26 @@ function materializeExternalContent(
   const assetsFile = readLibraryAssetsFile(library.rootPath);
 
   if (input.kind === "external") {
-    if (!upstream) {
+    const effectiveUpstream =
+      upstream ??
+      (input.securityRiskAcknowledged
+        ? {
+            sourceType: "local" as const,
+            locator: input.realDir,
+            skillSubPath: ".",
+            commitSha: null,
+          }
+        : null);
+    if (!effectiveUpstream) {
       throw new StudioError("VALIDATION_FAILED", "缺少已核实上游信息，无法作为第三方受管原版纳管");
     }
     const staging = ctx.managedStore.createStagingWorkspace("ext-import");
     try {
       const stagedDir = path.join(staging.dir, input.skillName);
       copyDirectorySafeSync(input.realDir, stagedDir, { excludeNames: EXTERNAL_CONTENT_EXCLUDES });
+      if (input.skillName !== info.detectedSkillName) {
+        rewriteSkillFrontmatterNameIfNeeded(stagedDir, input.skillName);
+      }
       const committed = ctx.managedStore.stageAndCommitExternalRevision(
         input.assetId,
         input.skillName,
@@ -139,23 +158,24 @@ function materializeExternalContent(
         authoringMode: "readonly",
         sourceRef: lockEntryId,
         upstreamOrigin: {
-          repoUrl: upstream.locator,
-          subPath: upstream.skillSubPath,
-          ...(upstream.commitSha ? { baseRevisionSha: upstream.commitSha } : {}),
+          repoUrl: effectiveUpstream.locator,
+          subPath: effectiveUpstream.skillSubPath,
+          ...(effectiveUpstream.commitSha ? { baseRevisionSha: effectiveUpstream.commitSha } : {}),
         },
         activeStableSnapshotId: null,
         updatePolicy: "inherit",
+        ...(input.securityRiskAcknowledged ? { securityRiskAcknowledgedAt: nowIso } : {}),
         createdAt: nowIso,
         updatedAt: nowIso,
       });
       const lock = ExternalCollectionLockSchema.parse({
         lockEntryId,
         assetId: input.assetId,
-        sourceType: upstream.sourceType,
-        repoUrlOrPath: upstream.locator,
-        skillSubPath: upstream.skillSubPath,
+        sourceType: effectiveUpstream.sourceType,
+        repoUrlOrPath: effectiveUpstream.locator,
+        skillSubPath: effectiveUpstream.skillSubPath,
         skillName: input.skillName,
-        lockedCommitSha: upstream.commitSha,
+        lockedCommitSha: effectiveUpstream.commitSha,
         lockedTreeSha256: committed.treeSha256,
         lockedAt: nowIso,
       });
@@ -267,7 +287,12 @@ function recordNewAssetPersonalState(
  */
 export async function importExternalCopy(
   ctx: StudioEngineContext,
-  input: { installPath: string; skillName?: string; nowIso?: string },
+  input: {
+    installPath: string;
+    skillName?: string;
+    acknowledgeSecurityRisks?: boolean;
+    nowIso?: string;
+  },
 ): Promise<ImportExternalCopyResult> {
   const library = requireLibrary(ctx);
   const info = await inspectExternalProvenance(ctx, { installPath: input.installPath });
@@ -282,7 +307,38 @@ export async function importExternalCopy(
   }
 
   const skillName = SkillNameSchema.parse((input.skillName ?? info.detectedSkillName).trim());
-  const kind = skillName === info.detectedSkillName ? decideResultingKind(info) : "adapted";
+  const audit = auditSkillDirectory(info.resolvedRealPath, {
+    expectedSkillName: skillName,
+    isExternal: true,
+  });
+  if (audit.highestLevel === "fatal") {
+    const reason = audit.issues
+      .filter((i) => i.tier === "fatal")
+      .map((i) => `${i.title}：${i.message}`)
+      .join("；");
+    throw new StudioError("VALIDATION_FAILED", `无法导入 "${skillName}"：${reason}`, {
+      details: { audit },
+    });
+  }
+  const ackRisk = input.acknowledgeSecurityRisks ?? false;
+  if (audit.highestLevel === "security" && !ackRisk) {
+    const reason = audit.issues
+      .filter((i) => i.tier === "security")
+      .map((i) => `${i.title} (${i.file}${i.line ? `:${i.line}` : ""})`)
+      .join("；");
+    throw new StudioError(
+      "VALIDATION_FAILED",
+      `已暂停导入 "${skillName}"：检测到安全风险 [${reason}]。如已知悉风险仍要导入，请先勾选风险确认。`,
+      { details: { audit, requiresSecurityAcknowledgement: true } },
+    );
+  }
+
+  const isSecurityQuarantine = audit.highestLevel === "security" && ackRisk;
+  const kind = isSecurityQuarantine
+    ? "external"
+    : skillName === info.detectedSkillName
+      ? decideResultingKind(info)
+      : "adapted";
   const nowIso = input.nowIso ?? new Date().toISOString();
   const assetId = createAssetId();
 
@@ -302,10 +358,13 @@ export async function importExternalCopy(
             ),
       activeStableSnapshotId: null,
       updatePolicy: "inherit",
+      ...(kind === "external" && audit.highestLevel === "security" && ackRisk
+        ? { securityRiskAcknowledgedAt: nowIso }
+        : {}),
       createdAt: nowIso,
       updatedAt: nowIso,
     });
-    return { imported: false, installation: info, asset: preview, lock: null };
+    return { imported: false, installation: info, asset: preview, lock: null, audit };
   }
 
   const realDir = info.resolvedRealPath;
@@ -317,6 +376,7 @@ export async function importExternalCopy(
       skillName,
       kind,
       publishInitialSnapshot: false,
+      securityRiskAcknowledged: audit.highestLevel === "security" && ackRisk,
       nowIso,
     });
     recordNewAssetPersonalState(
@@ -332,6 +392,7 @@ export async function importExternalCopy(
       installation: info,
       asset: materialized.asset,
       lock: materialized.lock,
+      audit,
     };
   });
 }
@@ -341,12 +402,38 @@ export async function importExternalCopy(
  */
 export async function planAdopt(
   ctx: StudioEngineContext,
-  input: { installPath: string },
+  input: { installPath: string; acknowledgeSecurityRisks?: boolean },
 ): Promise<AdoptPlan> {
   const library = requireLibrary(ctx);
   const info = await inspectExternalProvenance(ctx, { installPath: input.installPath });
-  const resultingKind = decideResultingKind(info);
-  const canExecute = info.adoptableStatus === "eligible";
+  const audit =
+    info.resolvedRealPath && fs.existsSync(info.resolvedRealPath)
+      ? auditSkillDirectory(info.resolvedRealPath, {
+          expectedSkillName: info.detectedSkillName,
+          isExternal: true,
+        })
+      : null;
+
+  const hasFatal = audit?.highestLevel === "fatal";
+  const hasSecurity = audit?.highestLevel === "security";
+  const ackRisk = input.acknowledgeSecurityRisks ?? false;
+  const requiresSecurityAcknowledgement = !hasFatal && Boolean(hasSecurity);
+  const resultingKind = hasSecurity ? "external" : decideResultingKind(info);
+
+  let blockReason = info.blockReason;
+  if (!blockReason && hasFatal && audit) {
+    blockReason = audit.issues
+      .filter((i) => i.tier === "fatal")
+      .map((i) => `${i.title}：${i.message}`)
+      .join("；");
+  } else if (!blockReason && hasSecurity && !ackRisk && audit) {
+    blockReason = `检测到安全风险（${audit.issues
+      .filter((i) => i.tier === "security")
+      .map((i) => i.title)
+      .join("、")}），接管前需先确认已知悉风险`;
+  }
+
+  const canExecute = info.adoptableStatus === "eligible" && !hasFatal && (!hasSecurity || ackRisk);
 
   const contentTree =
     info.resolvedRealPath && fs.existsSync(info.resolvedRealPath)
@@ -360,16 +447,17 @@ export async function planAdopt(
       : null;
 
   const linkedHosts = info.hostTargets.map((t) => t.hostId).join(", ") || "无";
-  const steps = canExecute
-    ? [
-        `完整备份原宿主目标 "${info.installPath}" 至 managed-store/staging/adopt-rollback/<opId>`,
-        resultingKind === "adapted"
-          ? `检测到本地修改：将内容保存为本地改编资产 (adapted) 并生成初始稳定快照 v0.1.0`
-          : `内容与已核实上游一致：存入受管原版存储并写入 collections.lock.json`,
-        `原子替换宿主路径为受管软链接（联动宿主：${linkedHosts}）并核验 realpath`,
-        "任一步失败时自动从 adopt-rollback 备份完整恢复原现场",
-      ]
-    : [];
+  const steps =
+    info.adoptableStatus === "eligible" && !hasFatal
+      ? [
+          `先备份原位置 "${info.installPath}" 到安全回滚暂存区 (adopt-rollback)`,
+          resultingKind === "adapted"
+            ? "检测到本地修改：保存为“我的修改版 (adapted)”并生成初始正式版 v0.1.0"
+            : "内容与已核实来源一致：纳入技能库作为只读收藏原版管理",
+          `将原位置切换为受管链接（影响工具：${linkedHosts}）`,
+          "如中途发生任何异常，自动从 adopt-rollback 完整恢复原状",
+        ]
+      : [];
 
   const planDigest = computePlanDigest({
     libraryId: library.libraryId,
@@ -380,6 +468,7 @@ export async function planAdopt(
     contentTree,
     adoptableStatus: info.adoptableStatus,
     resultingKind,
+    ackRisk,
     skillName: info.detectedSkillName,
   });
 
@@ -392,7 +481,9 @@ export async function planAdopt(
     hostTargets: info.hostTargets,
     steps,
     canExecute,
-    blockReason: info.blockReason,
+    requiresSecurityAcknowledgement,
+    audit,
+    blockReason,
     planDigest,
   };
 }
@@ -432,9 +523,17 @@ function restoreRawFile(filePath: string, raw: string | null): void {
  */
 export async function executeAdopt(
   ctx: StudioEngineContext,
-  input: { installPath: string; planDigest?: string; nowIso?: string },
+  input: {
+    installPath: string;
+    acknowledgeSecurityRisks?: boolean;
+    planDigest?: string;
+    nowIso?: string;
+  },
 ): Promise<ExecuteAdoptResult> {
-  const plan = await planAdopt(ctx, { installPath: input.installPath });
+  const plan = await planAdopt(ctx, {
+    installPath: input.installPath,
+    acknowledgeSecurityRisks: input.acknowledgeSecurityRisks ?? false,
+  });
   const info = plan.installation;
 
   if (!plan.canExecute) {
@@ -518,6 +617,10 @@ export async function executeAdopt(
         skillName,
         kind: plan.resultingKind,
         publishInitialSnapshot: true,
+        securityRiskAcknowledged:
+          plan.resultingKind === "external" &&
+          plan.audit?.highestLevel === "security" &&
+          (input.acknowledgeSecurityRisks ?? false),
         nowIso,
       });
       maybeInjectAdoptFault(ctx, "after-materialize");

@@ -283,7 +283,7 @@ test.describe("Skill Studio Desktop E2E-08 & E2E-09 (Isolated Sandbox)", () => {
       await win.getByLabel("选择目标受管资产").selectOption(assetId);
       await win.getByRole("button", { name: "预览并停用..." }).click();
       const planDialog = win.getByRole("dialog", { name: "宿主启停变更确认" });
-      await planDialog.getByRole("button", { name: "确认执行停用" }).click();
+      await planDialog.getByRole("button", { name: "确认关闭" }).click();
       await expect(win.getByText(/已完成停用：cross-sync-skill/)).toBeVisible();
 
       // 4. Query from CLI `--json` -> reflects Desktop Chinese metadata and disabled host link 100%

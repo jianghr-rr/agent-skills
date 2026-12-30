@@ -39,8 +39,8 @@ test.describe("Skill Studio Desktop E2E-12: Antigravity Theme System & Fixed Spl
       // 2. Grouped pure-Chinese navigation without legacy English bracket clutter
       const nav = win.getByRole("navigation", { name: "主导航" });
       await expect(nav).toContainText("工作台");
-      await expect(nav).toContainText("资产与编排");
-      await expect(nav).toContainText("宿主与系统");
+      await expect(nav).toContainText("技能与组合");
+      await expect(nav).toContainText("工具与维护");
       await expect(win.getByTestId("nav-overview")).toHaveText("概览");
       await expect(win.getByTestId("nav-library")).toHaveText("技能库");
 

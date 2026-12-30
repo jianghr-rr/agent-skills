@@ -8,6 +8,7 @@ import {
 } from "@skill-studio/engine";
 import { CLI_EXIT_CODES, type HostEnablementEvaluation } from "@skill-studio/shared";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { registerFoundationsV2Handlers } from "../../apps/desktop/src/main/ipc/foundations-v2-handlers.js";
 import { registerUs1LibraryHandlers } from "../../apps/desktop/src/main/ipc/us1-library-handlers.js";
 import { registerUs2SourceEnableHandlers } from "../../apps/desktop/src/main/ipc/us2-source-enable-handlers.js";
 import { registerUs3UpdateHandlers } from "../../apps/desktop/src/main/ipc/us3-update-handlers.js";
@@ -61,6 +62,7 @@ function createDesktopIpcTestHarness(sandbox: StudioSandbox): {
   registerUs4AuthoringHandlers(router);
   registerUs5ExternalHandlers(router);
   registerUs6DoctorBackupHandlers(router);
+  registerFoundationsV2Handlers(router);
 
   return {
     router,

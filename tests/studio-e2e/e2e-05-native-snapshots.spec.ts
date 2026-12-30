@@ -78,12 +78,14 @@ test.describe("Skill Studio Desktop E2E-05 (Isolated Sandbox)", () => {
       await window.getByLabel("新资产描述").fill("Design clean REST contracts.");
       await window.getByRole("button", { name: "新建自研资产" }).click();
       await expect(
-        window.getByText(/已新建自研资产：api-designer（skills\/api-designer）/),
+        window.getByText(/已新建技能：api-designer（skills\/api-designer）/),
       ).toBeVisible();
 
       const editor = window.getByRole("region", { name: "资产文档编辑器" });
-      await expect(editor.getByRole("heading", { name: "文档编辑：api-designer" })).toBeVisible();
-      await expect(editor).toContainText("当前生效稳定快照：尚未发布");
+      await expect(
+        editor.getByRole("heading", { name: "文档阅读与编辑：api-designer" }),
+      ).toBeVisible();
+      await expect(editor).toContainText("当前生效正式版：尚未保存");
 
       const nativeAsset = readLibraryAssetsFile(libDir).assets.find(
         (a) => a.skillName === "api-designer" && a.kind === "native",
@@ -92,19 +94,19 @@ test.describe("Skill Studio Desktop E2E-05 (Isolated Sandbox)", () => {
       const nativeAssetId = nativeAsset?.assetId ?? "";
 
       // 2. Publish stable snapshot v0.1.0
-      await editor.getByRole("button", { name: "发布稳定快照" }).click();
+      await editor.getByRole("button", { name: "保存为正式版" }).click();
       const publishDialog = window.getByRole("dialog", { name: "发布稳定快照" });
       await publishDialog.getByLabel("快照版本标签").fill("v0.1.0");
-      await publishDialog.getByRole("button", { name: "确认发布" }).click();
-      await expect(window.getByText("已发布稳定快照 v0.1.0")).toBeVisible();
-      await expect(editor).toContainText("当前生效稳定快照：v0.1.0");
+      await publishDialog.getByRole("button", { name: "确认保存正式版" }).click();
+      await expect(window.getByText("已保存为正式版 v0.1.0")).toBeVisible();
+      await expect(editor).toContainText("当前生效正式版：v0.1.0");
 
       // 3. Enable in global Codex (stable mode) via Agents view
       await window.getByTestId("nav-agents").click();
       await window.getByLabel("选择目标受管资产").selectOption(nativeAssetId);
       await window.getByRole("button", { name: "预览并启用..." }).click();
       const planDialog = window.getByRole("dialog", { name: "宿主启停变更确认" });
-      await planDialog.getByRole("button", { name: "确认执行启用" }).click();
+      await planDialog.getByRole("button", { name: "确认开启" }).click();
       await expect(window.getByText(/已完成启用：api-designer/)).toBeVisible();
 
       const codexSkillMd = path.join(sandbox.hostDirs.codex, "api-designer", "SKILL.md");
@@ -117,7 +119,9 @@ test.describe("Skill Studio Desktop E2E-05 (Isolated Sandbox)", () => {
         .getByRole("button", { name: /api-designer/ })
         .first()
         .click();
-      await expect(editor.getByRole("heading", { name: "文档编辑：api-designer" })).toBeVisible();
+      await expect(
+        editor.getByRole("heading", { name: "文档阅读与编辑：api-designer" }),
+      ).toBeVisible();
 
       const devContent = [
         "---",
@@ -134,8 +138,8 @@ test.describe("Skill Studio Desktop E2E-05 (Isolated Sandbox)", () => {
       await expect(editor.getByRole("region", { name: "Markdown 实时预览" })).toContainText(
         "API Designer v0.2.0",
       );
-      await editor.getByRole("button", { name: "保存开发源码" }).click();
-      await expect(window.getByText(/已保存开发源码：SKILL.md/)).toBeVisible();
+      await editor.getByRole("button", { name: "保存草稿" }).click();
+      await expect(window.getByText(/已保存草稿文件：SKILL.md/)).toBeVisible();
 
       expect(fs.readFileSync(path.join(libDir, "skills", "api-designer", "SKILL.md"), "utf8")).toBe(
         devContent,
@@ -143,16 +147,16 @@ test.describe("Skill Studio Desktop E2E-05 (Isolated Sandbox)", () => {
       expect(fs.readFileSync(codexSkillMd, "utf8")).toBe(stableBaseline);
       expect(gitCommitCount(libDir)).toBe(1);
 
-      await editor.getByRole("button", { name: "对比开发态与稳定快照" }).click();
+      await editor.getByRole("button", { name: "对比草稿与正式版" }).click();
       await expect(editor.getByRole("region", { name: "开发态与稳定快照差异" })).toContainText(
-        "存在 1 个文件差异",
+        "有 1 个文件改动",
       );
 
       // 5. Publish v0.2.0 -> stable host immediately serves new content, still 0 auto Git commits
-      await editor.getByRole("button", { name: "发布稳定快照" }).click();
+      await editor.getByRole("button", { name: "保存为正式版" }).click();
       await publishDialog.getByLabel("快照版本标签").fill("v0.2.0");
-      await publishDialog.getByRole("button", { name: "确认发布" }).click();
-      await expect(window.getByText("已发布稳定快照 v0.2.0")).toBeVisible();
+      await publishDialog.getByRole("button", { name: "确认保存正式版" }).click();
+      await expect(window.getByText("已保存为正式版 v0.2.0")).toBeVisible();
       expect(fs.readFileSync(codexSkillMd, "utf8")).toContain("API Designer v0.2.0");
       expect(gitCommitCount(libDir)).toBe(1);
 
@@ -162,11 +166,11 @@ test.describe("Skill Studio Desktop E2E-05 (Isolated Sandbox)", () => {
         "# API Designer v0.2.1 AutoSaved",
       );
       await editor.getByLabel("Markdown 源码编辑器").fill(dirtyPublishContent);
-      await editor.getByRole("button", { name: "发布稳定快照" }).click();
-      await expect(publishDialog).toContainText("检测到当前文件（SKILL.md）有未保存修改");
+      await editor.getByRole("button", { name: "保存为正式版" }).click();
+      await expect(publishDialog).toContainText("检测到当前文件（SKILL.md）有未保存的草稿改动");
       await publishDialog.getByLabel("快照版本标签").fill("v0.2.1");
-      await publishDialog.getByRole("button", { name: "确认发布" }).click();
-      await expect(window.getByText("已发布稳定快照 v0.2.1")).toBeVisible();
+      await publishDialog.getByRole("button", { name: "确认保存正式版" }).click();
+      await expect(window.getByText("已保存为正式版 v0.2.1")).toBeVisible();
       expect(fs.readFileSync(codexSkillMd, "utf8")).toContain("API Designer v0.2.1 AutoSaved");
 
       const devProjectDir = sandbox.createProjectDir("live-dev-project");
@@ -178,7 +182,7 @@ test.describe("Skill Studio Desktop E2E-05 (Isolated Sandbox)", () => {
       await window.getByLabel("选择安装作用域").selectOption("project");
       await window.getByLabel("选择启用模式").selectOption("dev");
       await window.getByRole("button", { name: "预览并启用..." }).click();
-      await planDialog.getByRole("button", { name: "确认执行启用" }).click();
+      await planDialog.getByRole("button", { name: "确认开启" }).click();
       await expect(window.getByText(/已完成启用：api-designer/)).toBeVisible();
       expect(fs.realpathSync(path.join(devProjectDir, ".agents", "skills", "api-designer"))).toBe(
         fs.realpathSync(path.join(libDir, "skills", "api-designer")),
@@ -191,13 +195,15 @@ test.describe("Skill Studio Desktop E2E-05 (Isolated Sandbox)", () => {
         .getByRole("button", { name: /sec-auditor/ })
         .first()
         .click();
-      await expect(editor.getByRole("heading", { name: "文档编辑：sec-auditor" })).toBeVisible();
+      await expect(
+        editor.getByRole("heading", { name: "文档阅读与编辑：sec-auditor" }),
+      ).toBeVisible();
       await expect(editor.getByRole("note", { name: "只读原版提示" })).toBeVisible();
       await expect(editor.getByLabel("Markdown 源码编辑器")).toHaveAttribute("readonly", "");
-      await expect(editor.getByRole("button", { name: "保存开发源码" })).toHaveCount(0);
+      await expect(editor.getByRole("button", { name: "保存草稿" })).toHaveCount(0);
 
-      await editor.getByRole("button", { name: "创建本地改编副本" }).click();
-      await expect(window.getByText(/已创建本地改编副本：skills\/sec-auditor/)).toBeVisible();
+      await editor.getByRole("button", { name: "创建我的修改版" }).click();
+      await expect(window.getByText(/已创建我的修改版：skills\/sec-auditor/)).toBeVisible();
 
       const assetsAfterFork = readLibraryAssetsFile(libDir).assets;
       const adapted = assetsAfterFork.find(

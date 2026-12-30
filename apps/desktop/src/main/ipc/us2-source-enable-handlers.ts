@@ -102,6 +102,7 @@ export function registerUs2SourceEnableHandlers(router: StudioIpcRouter): void {
       sourceIdOrLocator: payload.sourceIdOrLocator,
       skillNames: payload.skillNames,
       skillSubPaths: payload.skillSubPaths,
+      acknowledgeSecurityRisks: payload.acknowledgeSecurityRisks,
     });
   });
 
@@ -110,6 +111,7 @@ export function registerUs2SourceEnableHandlers(router: StudioIpcRouter): void {
       sourceIdOrLocator: payload.sourceIdOrLocator,
       skillNames: payload.skillNames,
       skillSubPaths: payload.skillSubPaths,
+      acknowledgeSecurityRisks: payload.acknowledgeSecurityRisks,
       planDigest: payload.planDigest,
     });
   });

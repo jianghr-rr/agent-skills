@@ -9,6 +9,7 @@ import {
   ExternalCollectionLockSchema,
   type LibraryId,
   ReviewRecordSchema,
+  type SkillAuditReport,
   SkillNameSchema,
   type SourceId,
   SourceIdSchema,
@@ -17,6 +18,7 @@ import {
   StudioError,
 } from "@skill-studio/shared";
 import type { StudioEngineContext } from "../context.js";
+import { auditSkillDirectory } from "../diagnostics/skill-audit-service.js";
 import { assertSafeRelativePath, resolveSafeChildPath } from "../lib/fs-atomic.js";
 import { computePlanDigest } from "../lib/tree-hash.js";
 import {
@@ -40,6 +42,7 @@ export interface CollectPlanItem {
   readonly skillSubPath: string;
   readonly treeSha256: string;
   readonly sameNameExistingAssetIds: AssetId[];
+  readonly audit: SkillAuditReport;
 }
 
 export interface CollectPlan {
@@ -48,6 +51,8 @@ export interface CollectPlan {
   readonly sourceType: SourceType;
   readonly sourceLocator: string;
   readonly commitSha: string | null;
+  readonly canExecute: boolean;
+  readonly requiresSecurityAcknowledgement: boolean;
   readonly items: CollectPlanItem[];
   readonly warnings: string[];
   readonly planDigest: string;
@@ -59,6 +64,7 @@ export interface CollectRequestInput {
   readonly skillNames?: readonly string[];
   /** Select by exact repo-relative Skill directory (disambiguates same-name Skills in one source). */
   readonly skillSubPaths?: readonly string[];
+  readonly acknowledgeSecurityRisks?: boolean;
   readonly cwd?: string;
 }
 
@@ -158,10 +164,12 @@ function buildCollectPlanFromDiscovery(input: {
   readonly libraryId: LibraryId;
   readonly registeredSource: SourceRecord | null;
   readonly parsed: ParsedSourceLocator;
+  readonly repoRootDir: string;
   readonly commitSha: string | null;
   readonly discovered: readonly DiscoveredSourceSkill[];
   readonly selection: NormalizedCollectSelection;
   readonly existingAssets: readonly AssetManifestEntry[];
+  readonly acknowledgeSecurityRisks: boolean;
 }): CollectPlan {
   const { parsed, discovered, selection } = input;
   const selected: DiscoveredSourceSkill[] = [];
@@ -209,8 +217,29 @@ function buildCollectPlanFromDiscovery(input: {
       .map((a) => a.assetId);
     if (sameNameExistingAssetIds.length > 0) {
       warnings.push(
-        `资产库中已存在同名资产 "${match.skillName}" (${sameNameExistingAssetIds.join(", ")})，将分配新独立 assetId 并存`,
+        `技能库中已有同名技能 "${match.skillName}"，收藏后将作为独立版本并存（不会覆盖旧版）`,
       );
+    }
+    const materializedSkillDir =
+      match.skillSubPath === "."
+        ? path.resolve(input.repoRootDir)
+        : resolveSafeChildPath(input.repoRootDir, match.skillSubPath);
+    const audit = auditSkillDirectory(materializedSkillDir, {
+      expectedSkillName: match.skillName,
+      isExternal: true,
+    });
+    if (audit.highestLevel === "fatal") {
+      const fatalMsg = audit.issues
+        .filter((i) => i.tier === "fatal")
+        .map((i) => `${i.title} (${i.file})`)
+        .join("；");
+      warnings.push(`技能 "${match.skillName}" 文件不完整或含越界链接，无法收藏：${fatalMsg}`);
+    } else if (audit.highestLevel === "security") {
+      const secMsg = audit.issues
+        .filter((i) => i.tier === "security")
+        .map((i) => `${i.title} (${i.file}${i.line ? `:${i.line}` : ""})`)
+        .join("；");
+      warnings.push(`技能 "${match.skillName}" 检出安全风险：${secMsg}`);
     }
     return {
       skillName: match.skillName,
@@ -218,8 +247,14 @@ function buildCollectPlanFromDiscovery(input: {
       skillSubPath: match.skillSubPath,
       treeSha256: match.treeSha256,
       sameNameExistingAssetIds,
+      audit,
     };
   });
+
+  const hasFatal = items.some((i) => i.audit.highestLevel === "fatal");
+  const hasSecurity = items.some((i) => i.audit.highestLevel === "security");
+  const requiresSecurityAcknowledgement = !hasFatal && hasSecurity;
+  const canExecute = !hasFatal && (!hasSecurity || input.acknowledgeSecurityRisks);
 
   const sourceId = input.registeredSource?.sourceId ?? null;
   const planDigest = computePlanDigest({
@@ -233,6 +268,7 @@ function buildCollectPlanFromDiscovery(input: {
       skillSubPath: item.skillSubPath,
       treeSha256: item.treeSha256,
       sameNameExistingAssetIds: item.sameNameExistingAssetIds,
+      highestLevel: item.audit.highestLevel,
     })),
   });
 
@@ -242,6 +278,8 @@ function buildCollectPlanFromDiscovery(input: {
     sourceType: parsed.type,
     sourceLocator: parsed.locator,
     commitSha: input.commitSha,
+    canExecute,
+    requiresSecurityAcknowledgement,
     items,
     warnings,
     planDigest,
@@ -273,10 +311,12 @@ export async function planCollect(
       libraryId: library.libraryId,
       registeredSource,
       parsed,
+      repoRootDir: snapshot.repoRootDir,
       commitSha: snapshot.commitSha,
       discovered: discoverSkillsInMaterializedDir(snapshot.repoRootDir, snapshot.rootSubPath),
       selection,
       existingAssets,
+      acknowledgeSecurityRisks: input.acknowledgeSecurityRisks ?? false,
     }),
   );
 }
@@ -304,15 +344,42 @@ export async function executeCollect(
   const preAssetsFile = readLibraryAssetsFile(library.rootPath);
 
   return await withMaterializedSource(ctx, parsed, (snapshot) => {
+    const acknowledgeSecurityRisks = input.acknowledgeSecurityRisks ?? false;
     const plan = buildCollectPlanFromDiscovery({
       libraryId: library.libraryId,
       registeredSource,
       parsed,
+      repoRootDir: snapshot.repoRootDir,
       commitSha: snapshot.commitSha,
       discovered: discoverSkillsInMaterializedDir(snapshot.repoRootDir, snapshot.rootSubPath),
       selection,
       existingAssets: preAssetsFile.assets,
+      acknowledgeSecurityRisks,
     });
+
+    const fatalItem = plan.items.find((i) => i.audit.highestLevel === "fatal");
+    if (fatalItem) {
+      const reason = fatalItem.audit.issues
+        .filter((i) => i.tier === "fatal")
+        .map((i) => `${i.title}：${i.message}`)
+        .join("；");
+      throw new StudioError("VALIDATION_FAILED", `无法收藏 "${fatalItem.skillName}"：${reason}`, {
+        details: { plan },
+      });
+    }
+
+    const riskyItem = plan.items.find((i) => i.audit.highestLevel === "security");
+    if (riskyItem && !acknowledgeSecurityRisks) {
+      const reason = riskyItem.audit.issues
+        .filter((i) => i.tier === "security")
+        .map((i) => `${i.title} (${i.file}${i.line ? `:${i.line}` : ""})`)
+        .join("；");
+      throw new StudioError(
+        "VALIDATION_FAILED",
+        `已暂停收藏 "${riskyItem.skillName}"：检出安全风险 [${reason}]。如你已了解风险并仅作为只读参考收藏，请勾选风险确认后再试。`,
+        { details: { plan, requiresSecurityAcknowledgement: true } },
+      );
+    }
 
     if (input.planDigest !== undefined && input.planDigest !== plan.planDigest) {
       throw new StudioError(
@@ -374,6 +441,9 @@ export async function executeCollect(
           },
           activeStableSnapshotId: null,
           updatePolicy: "inherit",
+          ...(item.audit.highestLevel === "security" && acknowledgeSecurityRisks
+            ? { securityRiskAcknowledgedAt: nowIso }
+            : {}),
           createdAt: nowIso,
           updatedAt: nowIso,
         });

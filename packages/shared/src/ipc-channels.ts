@@ -3,6 +3,8 @@ export const IPC_CHANNELS = [
   "library:list",
   "library:getActive",
   "dialog:pickDirectory",
+  "dialog:pickFile",
+  "dialog:saveFile",
   "library:init",
   "library:open",
   "library:switchActive",
@@ -17,6 +19,8 @@ export const IPC_CHANNELS = [
   "asset:archive",
   "asset:unarchive",
   "asset:executeRemove",
+  // Safety & quality audit
+  "audit:run",
   // Sources & collections
   "source:list",
   "source:inspectLocator",
@@ -29,13 +33,18 @@ export const IPC_CHANNELS = [
   "collect:execute",
   "auth:saveKeychainToken",
   "auth:clearKeychainToken",
-  // Host enablement & projects
+  // Host enablement, projects & portable presets
   "host:listMatrix",
   "project:list",
   "enablement:plan",
   "project:register",
   "project:unregister",
   "enablement:execute",
+  "preset:list",
+  "preset:save",
+  "preset:delete",
+  "preset:planEnablement",
+  "preset:executeEnablement",
   // Updates & rollback
   "update:check",
   "update:getDiff",
@@ -50,6 +59,9 @@ export const IPC_CHANNELS = [
   "editor:readTree",
   "editor:readFile",
   "editor:diffDevVsStable",
+  "editor:createEntry",
+  "editor:renameEntry",
+  "editor:deleteEntry",
   "snapshot:list",
   "asset:createNative",
   "asset:forkAdapted",
@@ -63,6 +75,11 @@ export const IPC_CHANNELS = [
   "external:planAdopt",
   "external:importCopy",
   "external:executeAdopt",
+  // Privacy-safe share & package/lock import + built-in assistant
+  "share:exportZip",
+  "share:planImport",
+  "share:executeImport",
+  "assistant:installToLibrary",
   // Composite workflows
   "workflow:getSpec",
   "workflow:previewCompiled",

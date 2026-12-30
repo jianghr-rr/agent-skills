@@ -7,8 +7,10 @@ import {
   createAssetId,
   createSnapshotId,
   type LibraryId,
+  type NativeTemplateId,
   ReviewRecordSchema,
   SKILL_STUDIO_SCHEMA_VERSION,
+  type SkillAuditReport,
   SkillNameSchema,
   type SnapshotId,
   type StableSnapshot,
@@ -18,6 +20,7 @@ import {
 } from "@skill-studio/shared";
 import { parse as parseYaml } from "yaml";
 import type { StudioEngineContext } from "../context.js";
+import { auditSkillDirectory } from "../diagnostics/skill-audit-service.js";
 import { isPathInside, writeFileAtomicSync, writeJsonAtomicSync } from "../lib/fs-atomic.js";
 import {
   computeDirectoryTreeSha256,
@@ -43,6 +46,7 @@ export interface CreateNativeAssetInput {
   readonly authoringMode?: "handwritten" | "visual";
   readonly description?: string;
   readonly body?: string;
+  readonly templateId?: NativeTemplateId;
   readonly nowIso?: string;
 }
 
@@ -56,6 +60,7 @@ export interface PublishStableSnapshotInput {
   readonly assetId: AssetId;
   readonly versionLabel?: string;
   readonly note?: string;
+  readonly allowCompatWarnings?: boolean;
   readonly nowIso?: string;
 }
 
@@ -65,6 +70,7 @@ export interface PublishStableSnapshotResult {
   readonly snapshot: StableSnapshot;
   readonly snapshotSkillDir: string;
   readonly currentLinkPath: string;
+  readonly audit: SkillAuditReport;
 }
 
 export type SnapshotProtectionReason =
@@ -112,7 +118,7 @@ function buildInitialSkillMarkdown(input: {
 }): string {
   const defaultBody =
     input.body ??
-    `# ${input.skillName}\n\n## Goal\n\n${input.description}\n\n## Steps\n\n1. Inspect context before proposing or applying changes.\n2. Verify outputs deterministically.\n`;
+    `# ${input.skillName}\n\n## 目标说明\n\n${input.description}\n\n## 执行步骤\n\n1. 先查看目标项目现有上下文与约束。\n2. 完成检查或生成结果后做确定性验证。\n`;
   const normalizedBody = defaultBody.endsWith("\n") ? defaultBody : `${defaultBody}\n`;
   return [
     "---",
@@ -122,6 +128,153 @@ function buildInitialSkillMarkdown(input: {
     "",
     normalizedBody,
   ].join("\n");
+}
+
+function buildStarterTemplateFiles(input: {
+  skillName: string;
+  description: string;
+  templateId?: NativeTemplateId;
+  body?: string;
+}): Array<{ relativePath: string; content: string }> {
+  if (input.body !== undefined || !input.templateId) {
+    const md = buildInitialSkillMarkdown({
+      skillName: input.skillName,
+      description: input.description,
+      ...(input.body !== undefined ? { body: input.body } : {}),
+    });
+    return [{ relativePath: "SKILL.md", content: md }];
+  }
+
+  if (input.templateId === "guidance") {
+    const skillMd = [
+      "---",
+      `name: ${input.skillName}`,
+      `description: ${JSON.stringify(input.description)}`,
+      "---",
+      "",
+      `# ${input.skillName}`,
+      "",
+      "## 适用场景与边界",
+      "",
+      `- **何时使用**：${input.description}`,
+      "- **何时不使用**：需求仅为单行明确小改动或与本主题无关的常规任务。",
+      "",
+      "## 标准执行步骤",
+      "",
+      "1. **先了解现状**：阅读目标项目现有代码与文档，不向用户反问已有代码能查清的事实。",
+      "2. **按需查阅细则**：进入具体核对环节时，读取 [详细执行细则](references/guide.md)。",
+      "3. **给出清晰结论**：用直白好懂的结构汇报检查发现与建议。",
+      "",
+    ].join("\n");
+    const guideMd = [
+      `# ${input.skillName} 详细执行细则`,
+      "",
+      "## 核对要点",
+      "",
+      "1. 确认目标上下文与已知边界条件。",
+      "2. 区分已核实的代码事实与建议改进项。",
+      "3. 涉及文件修改前先说明改动影响并获得确认。",
+      "",
+    ].join("\n");
+    return [
+      { relativePath: "SKILL.md", content: skillMd },
+      { relativePath: "references/guide.md", content: guideMd },
+    ];
+  }
+
+  if (input.templateId === "scaffold") {
+    const skillMd = [
+      "---",
+      `name: ${input.skillName}`,
+      `description: ${JSON.stringify(input.description)}`,
+      "---",
+      "",
+      `# ${input.skillName}`,
+      "",
+      "## 目标说明",
+      "",
+      `${input.description}`,
+      "",
+      "## 初始化与补齐流程",
+      "",
+      "1. **只读盘点现状**：先检查目标目录已有文件，绝不静默覆盖用户既有配置。",
+      "2. **对照模板与清单**：参考 [模板示例](assets/starter-template.md) 与 [交付核对清单](references/checklist.md) 规划待生成文件。",
+      "3. **验证生成结果**：生成完成后运行项目自身的构建与检查命令确认可用。",
+      "",
+    ].join("\n");
+    const checklistMd = [
+      `# ${input.skillName} 交付核对清单`,
+      "",
+      "| 检查项 | 通过标准 |",
+      "| --- | --- |",
+      "| 零覆盖保护 | 不覆盖目标项目中已存在的同名文件 |",
+      "| 无私有信息 | 生成内容不含个人电脑路径或密钥 |",
+      "| 独立可运行 | 脱离模板目录后可正常通过项目检查 |",
+      "",
+    ].join("\n");
+    const assetTemplateMd = [
+      "# 模块说明模板",
+      "",
+      "在此填写目标项目初始化后的模块职责、目录约定与日常验证命令。",
+      "",
+    ].join("\n");
+    return [
+      { relativePath: "SKILL.md", content: skillMd },
+      { relativePath: "references/checklist.md", content: checklistMd },
+      { relativePath: "assets/starter-template.md", content: assetTemplateMd },
+    ];
+  }
+
+  // input.templateId === "automation"
+  const skillMd = [
+    "---",
+    `name: ${input.skillName}`,
+    `description: ${JSON.stringify(input.description)}`,
+    "---",
+    "",
+    `# ${input.skillName}`,
+    "",
+    "## 目标说明",
+    "",
+    `${input.description}`,
+    "",
+    "## 自动化检查与执行步骤",
+    "",
+    "1. **阅读参数说明**：先查看 [脚本使用说明](references/usage.md) 确认输入参数。",
+    "2. **运行自包含脚本**：在目标项目目录中使用 Node.js（`>= 22.13`）执行包内 `scripts/check.mjs` 进行只读检查。",
+    "3. **解读输出并修复**：根据脚本输出的 JSON 报告给出修复方案。",
+    "",
+  ].join("\n");
+  const usageMd = [
+    `# ${input.skillName} 脚本使用说明`,
+    "",
+    "## 运行方式",
+    "",
+    "```bash",
+    "node scripts/check.mjs .",
+    "```",
+    "",
+    "脚本仅依赖 Node.js 内置模块，默认只读扫描目标目录并输出结构化摘要。",
+    "",
+  ].join("\n");
+  const scriptMjs = [
+    'import fs from "node:fs";',
+    'import path from "node:path";',
+    "",
+    'const targetDir = path.resolve(process.argv[2] ?? ".");',
+    "const exists = fs.existsSync(targetDir) && fs.statSync(targetDir).isDirectory();",
+    "const entries = exists ? fs.readdirSync(targetDir).length : 0;",
+    "process.stdout.write(",
+    '  JSON.stringify({ ok: exists, targetDir, entryCount: entries }, null, 2) + "\\n",',
+    ");",
+    "process.exitCode = exists ? 0 : 1;",
+    "",
+  ].join("\n");
+  return [
+    { relativePath: "SKILL.md", content: skillMd },
+    { relativePath: "references/usage.md", content: usageMd },
+    { relativePath: "scripts/check.mjs", content: scriptMjs },
+  ];
 }
 
 /**
@@ -236,9 +389,10 @@ export function createNativeAsset(
   });
 
   const sourceDir = resolveLibrarySourceAssetDir(library.rootPath, assetEntry);
-  const initialMarkdown = buildInitialSkillMarkdown({
+  const starterFiles = buildStarterTemplateFiles({
     skillName,
     description,
+    ...(input.templateId !== undefined ? { templateId: input.templateId } : {}),
     ...(input.body !== undefined ? { body: input.body } : {}),
   });
 
@@ -326,7 +480,9 @@ export function createNativeAsset(
           version: "0.1.0",
         });
       }
-      writeFileAtomicSync(path.join(finalSourceDir, "SKILL.md"), initialMarkdown);
+      for (const fileSpec of starterFiles) {
+        writeFileAtomicSync(path.join(finalSourceDir, fileSpec.relativePath), fileSpec.content);
+      }
     }
 
     validateManagedSkillDirectory(finalSourceDir, skillName);
@@ -451,6 +607,36 @@ export function publishStableSnapshot(
 
   const sourceDir = resolveLibrarySourceAssetDir(library.rootPath, preEntry);
   const treeSha256 = validateManagedSkillDirectory(sourceDir, preEntry.skillName);
+  const audit = auditSkillDirectory(sourceDir, {
+    expectedSkillName: preEntry.skillName,
+    isExternal: false,
+  });
+
+  if (!audit.canPublishNativeWithWarnings) {
+    const blockingIssues = audit.issues.filter(
+      (i) => i.tier === "fatal" || i.tier === "security" || i.severity === "error",
+    );
+    const detailsText = blockingIssues
+      .map((i) => `${i.title} (${i.file}${i.line ? `:${i.line}` : ""})：${i.message}`)
+      .join("；");
+    throw new StudioError(
+      "VALIDATION_FAILED",
+      `保存正式版前体检未通过，请先修复以下问题：${detailsText}`,
+      { details: { audit } },
+    );
+  }
+
+  if (input.allowCompatWarnings === false && !audit.canPublishNative) {
+    const warnText = audit.issues
+      .filter((i) => i.severity === "warning")
+      .map((i) => `${i.title} (${i.file})`)
+      .join("；");
+    throw new StudioError(
+      "VALIDATION_FAILED",
+      `当前技能存在兼容性或写法提醒 [${warnText}]，建议修复后再保存，或确认已知悉提醒后继续保存`,
+      { details: { audit, hasOnlyWarnings: true } },
+    );
+  }
 
   const existingSnapshots = readRawSnapshotsFromDisk(ctx, preEntry.assetId, preEntry.skillName);
   const versionLabel = input.versionLabel?.trim() || `v0.${String(existingSnapshots.length + 1)}.0`;
@@ -488,6 +674,7 @@ export function publishStableSnapshot(
         preEntry.assetId,
         preEntry.skillName,
       ),
+      audit,
     };
   }
 
@@ -554,6 +741,7 @@ export function publishStableSnapshot(
       snapshot: published.snapshot,
       snapshotSkillDir: published.snapshotSkillDir,
       currentLinkPath: published.currentLinkPath,
+      audit,
     };
   });
 }

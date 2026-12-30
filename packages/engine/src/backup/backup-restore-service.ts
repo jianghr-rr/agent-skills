@@ -53,11 +53,13 @@ import {
   readCollectionsLockFile,
   readLibraryAssetsFile,
   readLibraryManifest,
+  readPresetsFile,
   readSourcesFile,
   resolveLibrarySourceAssetDir,
   writeCollectionsLockFile,
   writeLibraryAssetsFile,
   writeLibraryManifest,
+  writePresetsFile,
   writeSourcesFile,
 } from "../storage/library-manifest-store.js";
 
@@ -770,6 +772,11 @@ export function exportOfflineBackup(
       })),
     });
 
+    const presetsFile = readPresetsFile(library.rootPath);
+    if (presetsFile.presets.length > 0) {
+      writePresetsFile(stagedLibDir, presetsFile);
+    }
+
     // Copy L1 source directories & L2 immutable revisions/snapshots for all library assets
     const backupExclude = new Set([".git", ".DS_Store"]);
     for (const asset of sanitizedAssets) {
@@ -1349,6 +1356,7 @@ export async function executeRestore(
     const stagedSources = readSourcesFile(stagedLibDir);
     const stagedAssets = readLibraryAssetsFile(stagedLibDir);
     const stagedLocks = readCollectionsLockFile(stagedLibDir);
+    const stagedPresets = readPresetsFile(stagedLibDir);
 
     const rawPersonalMeta = JSON.parse(
       fs.readFileSync(path.join(stagedPersonalDir, "personal-metadata.json"), "utf8"),
@@ -1383,6 +1391,9 @@ export async function executeRestore(
       if (currentPlan.mode === "archive-full" || !hasLibraryManifest(targetDir)) {
         writeLibraryManifest(targetDir, stagedManifest);
         writeSourcesFile(targetDir, stagedSources);
+        if (stagedPresets.presets.length > 0) {
+          writePresetsFile(targetDir, stagedPresets);
+        }
       } else {
         // Selective restore merges missing sources
         const existingSources = readSourcesFile(targetDir);

@@ -1,8 +1,13 @@
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createStudioEngineContext, type StudioEngineContext } from "@skill-studio/engine";
-import { IpcPickDirectoryRequestSchema } from "@skill-studio/shared";
+import {
+  IpcPickDirectoryRequestSchema,
+  IpcPickFileRequestSchema,
+  IpcSaveFileRequestSchema,
+} from "@skill-studio/shared";
 import { app, BrowserWindow, dialog, ipcMain } from "electron";
+import { registerFoundationsV2Handlers } from "./ipc/foundations-v2-handlers.js";
 import { registerUs1LibraryHandlers } from "./ipc/us1-library-handlers.js";
 import { registerUs2SourceEnableHandlers } from "./ipc/us2-source-enable-handlers.js";
 import { registerUs3UpdateHandlers } from "./ipc/us3-update-handlers.js";
@@ -42,6 +47,46 @@ function createRouter(): StudioIpcRouter {
   });
   registerUs7WorkflowHandlers(router);
   registerUs8GitHandlers(router);
+  registerFoundationsV2Handlers(router);
+
+  router.register("dialog:pickFile", IpcPickFileRequestSchema, async (_ctx, payload) => {
+    const testOverrideFile = process.env.SKILL_STUDIO_TEST_PICK_FILE;
+    if (testOverrideFile && testOverrideFile.trim().length > 0) {
+      return { canceled: false, filePath: testOverrideFile.trim() };
+    }
+    const options = {
+      ...(payload?.title ? { title: payload.title } : {}),
+      ...(payload?.defaultPath ? { defaultPath: payload.defaultPath } : {}),
+      ...(payload?.filters ? { filters: payload.filters } : {}),
+      properties: ["openFile" as const],
+    };
+    const result = mainWindow
+      ? await dialog.showOpenDialog(mainWindow, options)
+      : await dialog.showOpenDialog(options);
+    if (result.canceled || !result.filePaths[0]) {
+      return { canceled: true, filePath: null };
+    }
+    return { canceled: false, filePath: result.filePaths[0] };
+  });
+
+  router.register("dialog:saveFile", IpcSaveFileRequestSchema, async (_ctx, payload) => {
+    const testOverrideSave = process.env.SKILL_STUDIO_TEST_SAVE_FILE;
+    if (testOverrideSave && testOverrideSave.trim().length > 0) {
+      return { canceled: false, filePath: testOverrideSave.trim() };
+    }
+    const options = {
+      ...(payload?.title ? { title: payload.title } : {}),
+      ...(payload?.defaultPath ? { defaultPath: payload.defaultPath } : {}),
+      ...(payload?.filters ? { filters: payload.filters } : {}),
+    };
+    const result = mainWindow
+      ? await dialog.showSaveDialog(mainWindow, options)
+      : await dialog.showSaveDialog(options);
+    if (result.canceled || !result.filePath) {
+      return { canceled: true, filePath: null };
+    }
+    return { canceled: false, filePath: result.filePath };
+  });
 
   router.register("dialog:pickDirectory", IpcPickDirectoryRequestSchema, async (_ctx, payload) => {
     const testOverrideDir = process.env.SKILL_STUDIO_TEST_PICK_DIR;

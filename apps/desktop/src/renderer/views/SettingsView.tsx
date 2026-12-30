@@ -1,7 +1,13 @@
-import type { BackupManifest, RegisteredLibrary, StudioPreferences } from "@skill-studio/shared";
+import type {
+  AssetManifestEntry,
+  BackupManifest,
+  RegisteredLibrary,
+  StudioPreferences,
+} from "@skill-studio/shared";
 import { type FormEvent, type ReactElement, useCallback, useEffect, useState } from "react";
 import { GitSyncPanel } from "../components/GitSyncPanel";
 import { StatusBadge } from "../components/StudioIcons";
+import { TechnicalDetailsDisclosure } from "../components/TechnicalDetailsDisclosure";
 
 interface GitHubAuthStatusView {
   readonly keychainProvider: "os" | "memory";
@@ -115,7 +121,27 @@ export function SettingsView(props: SettingsViewProps): ReactElement {
       setErrorMessage(resp.error?.message ?? "保存偏好设置失败");
       return;
     }
-    setStatusMessage("已保存运行期检查周期、快照保留上限与回顾阈值偏好设置");
+    setStatusMessage("已保存检查周期、历史正式版保留数量与定期回顾设置");
+  }
+
+  async function handleInstallCompanionAssistant(): Promise<void> {
+    setErrorMessage(null);
+    setStatusMessage(null);
+    const resp = await window.skillStudio.invoke<{
+      installed: boolean;
+      updated: boolean;
+      asset: AssetManifestEntry;
+    }>("assistant:installToLibrary", {});
+    if (!resp.ok || !resp.data) {
+      setErrorMessage(resp.error?.message ?? "安装‘技能管家’失败");
+      return;
+    }
+    setStatusMessage(
+      !resp.data.updated
+        ? "已将内置‘技能管家’（skill-studio-assistant）添加至当前技能库"
+        : "已将当前技能库中的‘技能管家’（skill-studio-assistant）同步至最新正式版",
+    );
+    await onLibrariesChanged();
   }
 
   async function handleSaveKeychainToken(event: FormEvent): Promise<void> {
@@ -216,6 +242,26 @@ export function SettingsView(props: SettingsViewProps): ReactElement {
       {statusMessage ? (
         <output className="ag-banner ag-banner--success">{statusMessage}</output>
       ) : null}
+
+      <section aria-label="配套技能管家安装设置" className="ag-card">
+        <div className="ag-row-between">
+          <div>
+            <h2 className="ag-section-title">对话窗配套“技能管家”助手</h2>
+            <p className="ag-section-subtitle">
+              一键把内置自管理技能 <code>skill-studio-assistant</code>{" "}
+              添加或更新到当前技能库；在工具中开启后即可通过自然语言查询与管理技能。
+            </p>
+          </div>
+          <button
+            type="button"
+            disabled={!activeLibrary}
+            onClick={() => void handleInstallCompanionAssistant()}
+            className="ag-btn ag-btn--primary"
+          >
+            安装/更新‘技能管家’到当前技能库
+          </button>
+        </div>
+      </section>
 
       <section aria-label="离线完整备份与换机恢复" className="ag-card">
         <div>
@@ -406,7 +452,7 @@ export function SettingsView(props: SettingsViewProps): ReactElement {
 
             <label className="ag-field">
               <span className="ag-field__label">
-                未引用历史稳定快照保留上限（当前生效快照永久保留）
+                未使用的历史正式版保留上限（当前生效正式版永久保留）
               </span>
               <input
                 aria-label="历史稳定快照保留上限"
@@ -433,7 +479,7 @@ export function SettingsView(props: SettingsViewProps): ReactElement {
             </label>
 
             <label className="ag-field">
-              <span className="ag-field__label">外部编辑器可执行命令（参数数组安全调用）</span>
+              <span className="ag-field__label">外部编辑器启动命令（如 code 或 cursor）</span>
               <input
                 aria-label="外部编辑器命令"
                 type="text"
@@ -467,8 +513,11 @@ export function SettingsView(props: SettingsViewProps): ReactElement {
               <div key={lib.libraryId} className="ag-subcard">
                 <div className="ag-row-between">
                   <div>
-                    <strong>{lib.displayName}</strong> —{" "}
-                    <code className="ag-break-all">{lib.rootPath}</code>
+                    <strong>{lib.displayName}</strong>
+                    <TechnicalDetailsDisclosure
+                      summaryLabel="查看文件夹位置"
+                      items={[{ label: "技能库文件夹", value: lib.rootPath }]}
+                    />
                   </div>
                   <div className="ag-row">
                     <StatusBadge tone={lib.isActive ? "primary" : "neutral"}>

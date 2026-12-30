@@ -13,10 +13,15 @@ export async function handleCollectCommand(
   let sourceIdOrLocator: string | undefined;
   const skillNames: string[] = [];
   const skillSubPaths: string[] = [];
+  let acknowledgeSecurityRisks = false;
 
   for (let i = 0; i < args.length; i++) {
     const token = args[i];
     if (!token) continue;
+    if (token === "--acknowledge-security-risks") {
+      acknowledgeSecurityRisks = true;
+      continue;
+    }
     if (token === "--subpath") {
       const next = args[++i];
       if (!next || next.startsWith("-")) {
@@ -76,6 +81,7 @@ export async function handleCollectCommand(
     sourceIdOrLocator,
     skillNames,
     skillSubPaths,
+    acknowledgeSecurityRisks,
     cwd,
   });
 
@@ -83,6 +89,7 @@ export async function handleCollectCommand(
     sourceIdOrLocator,
     skillNames,
     skillSubPaths,
+    acknowledgeSecurityRisks,
     cwd,
     planDigest: plan.planDigest,
   });
@@ -114,7 +121,7 @@ export async function handleCollectCommand(
     data: result,
     warnings: plan.warnings,
     humanText: flags.dryRun
-      ? `收藏预览（共 ${plan.items.length} 项，所有宿主目录保持 0 写入）：\n${table}`
-      : `已收藏 ${result.assets.length} 项 Skill 至当前资产库与受管存储（所有宿主目录 0 变更）：\n${table}`,
+      ? `收藏预览（共 ${plan.items.length} 项技能，仅收进我的技能库，不会自动开启到任何 AI 工具）：\n${table}`
+      : `已将 ${result.assets.length} 项技能收藏进我的技能库（各 AI 工具开启状态保持不变）：\n${table}`,
   };
 }

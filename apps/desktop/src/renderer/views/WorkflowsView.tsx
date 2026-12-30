@@ -11,6 +11,7 @@ import type {
 } from "@skill-studio/shared";
 import { type FormEvent, type ReactElement, useCallback, useEffect, useState } from "react";
 import { type SemanticBadgeTone, StatusBadge, StudioIcon } from "../components/StudioIcons";
+import { TechnicalDetailsDisclosure } from "../components/TechnicalDetailsDisclosure";
 import { WorkflowStageBuilder } from "../components/WorkflowStageBuilder";
 
 interface EnrichedLibraryAssetItem {
@@ -322,7 +323,7 @@ export function WorkflowsView(props: WorkflowsViewProps): ReactElement {
     const createdId = resp.data.asset.assetId;
     setNewName("");
     setNewDesc("");
-    setStatusMessage(`已创建组合工作流 "${resp.data.asset.skillName}" (${createdId})`);
+    setStatusMessage(`已创建组合工作流 "${resp.data.asset.skillName}"`);
     await loadAssets();
     setSelectedWorkflowId(createdId);
     await onDataMutated();
@@ -560,7 +561,7 @@ export function WorkflowsView(props: WorkflowsViewProps): ReactElement {
               >
                 {compositeWorkflows.map((wf) => (
                   <option key={wf.assetId} value={wf.assetId}>
-                    {wf.skillName} ({wf.authoringMode} · {wf.assetId})
+                    {wf.skillName} ({wf.authoringMode === "visual" ? "可视化编排" : "手写文档"})
                   </option>
                 ))}
               </select>
@@ -724,9 +725,7 @@ export function WorkflowsView(props: WorkflowsViewProps): ReactElement {
                               </StatusBadge>
                             )}
                             {persistedRes?.resolvedAssetId ? (
-                              <span className="ag-muted ag-mono">
-                                当前生效: {persistedRes.resolvedAssetId}
-                              </span>
+                              <span className="ag-muted">已匹配就绪</span>
                             ) : null}
                           </div>
                         </div>
@@ -751,7 +750,7 @@ export function WorkflowsView(props: WorkflowsViewProps): ReactElement {
                               >
                                 {matchingCandidates.map((cand) => (
                                   <option key={cand.assetId} value={cand.assetId}>
-                                    {cand.skillName} ({cand.kind} · {cand.assetId})
+                                    {cand.skillName} ({cand.kind} · {cand.sourceRef})
                                   </option>
                                 ))}
                               </select>
@@ -813,6 +812,13 @@ export function WorkflowsView(props: WorkflowsViewProps): ReactElement {
               </span>
             </div>
           )}
+          <TechnicalDetailsDisclosure
+            items={[
+              { label: "工作流编号", value: doc.asset.assetId },
+              { label: "源码文件夹", value: doc.sourceDir },
+              { label: "SKILL.md 摘要", value: doc.diskSkillMdSha256 },
+            ]}
+          />
         </section>
       ) : null}
 
@@ -829,7 +835,7 @@ export function WorkflowsView(props: WorkflowsViewProps): ReactElement {
             <option value="">（请选择资产查看引用方）</option>
             {allAssets.map((a) => (
               <option key={a.assetId} value={a.assetId}>
-                {a.skillName} ({a.kind} · {a.assetId})
+                {a.skillName} ({a.kind})
               </option>
             ))}
           </select>

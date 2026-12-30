@@ -2,6 +2,7 @@ import type { AssetId, HostOwnership, StudioHostId, StudioHostScope } from "@ski
 import type { ReactElement } from "react";
 import { HOST_DISPLAY_NAMES, OWNERSHIP_LABELS } from "../views/OverviewView";
 import { type SemanticBadgeTone, StatusBadge } from "./StudioIcons";
+import { TechnicalDetailsDisclosure } from "./TechnicalDetailsDisclosure";
 
 export interface EnablementPlanViewItem {
   readonly primaryHostId: StudioHostId;
@@ -38,6 +39,8 @@ export interface EnablementPlanViewData {
   readonly allowSwitchConflict: boolean;
   readonly willPublishInitialSnapshot: boolean;
   readonly canExecute: boolean;
+  readonly requiresConfirmation?: boolean;
+  readonly confirmationReasons?: string[];
   readonly items: EnablementPlanViewItem[];
   readonly warnings: string[];
   readonly planDigest: string;
@@ -52,13 +55,13 @@ export interface EnablementPlanModalProps {
 }
 
 const OPERATION_LABELS: Readonly<Record<string, string>> = {
-  "create-symlink": "新建受管软链接（单次物理写入）",
-  "switch-managed-symlink": "同名受管资产一步原子切换软链接",
-  "remove-symlink": "移除受管软链接（保留资产库收藏）",
-  "noop-already-enabled": "已处于启用状态（幂等跳过）",
-  "noop-not-enabled": "未启用（幂等跳过）",
-  "conflict-managed-switchable": "同名受管位置已占用（待确认一步原子切换）",
-  "conflict-blocked": "冲突保护阻断（禁止覆盖）",
+  "create-symlink": "开启使用",
+  "switch-managed-symlink": "切换为当前选中的版本",
+  "remove-symlink": "关闭使用（仍保留在我的技能库）",
+  "noop-already-enabled": "已开启，无需重复设置",
+  "noop-not-enabled": "未开启，无需重复操作",
+  "conflict-managed-switchable": "已有其他同名版本（可确认替换）",
+  "conflict-blocked": "存在冲突保护（不覆盖原文件）",
 };
 
 function operationTone(item: EnablementPlanViewItem): SemanticBadgeTone {
@@ -88,22 +91,32 @@ export function EnablementPlanModal(props: EnablementPlanModalProps): ReactEleme
       <div className="ag-modal ag-modal--lg">
         <div>
           <h3 className="ag-modal__title">
-            {plan.action === "enable" ? "启用变更计划预览" : "停用变更计划预览"}：
+            {plan.action === "enable" ? "开启技能确认" : "关闭技能确认"}：
             <code>{plan.skillName}</code>
           </h3>
           <div className="ag-muted" style={{ marginTop: 4 }}>
-            目标资产 ID: <code>{plan.assetId}</code> · 模式:{" "}
-            {plan.mode === "stable" ? "稳定模式 (stable)" : "开发实时联调 (dev)"} ·
-            实际底层物理操作数: {plan.items.length}
+            使用版本：{plan.mode === "stable" ? "正式版" : "草稿实时调试"} · 涉及目录变更：
+            {plan.items.length} 处
           </div>
         </div>
 
         {plan.willPublishInitialSnapshot ? (
           <div className="ag-banner ag-banner--info">
             <span>
-              该自研/改编资产尚未发布过稳定快照，执行启用时将自动冻结生成初始稳定快照 v0.1.0（零 Git
+              该技能还没有保存过正式版，确认开启时会自动为您保存首个正式版 v0.1.0（不会自动执行 Git
               提交）。
             </span>
+          </div>
+        ) : null}
+
+        {plan.confirmationReasons && plan.confirmationReasons.length > 0 ? (
+          <div className="ag-banner ag-banner--warning ag-banner--stack">
+            <strong>请留意以下联动或提醒：</strong>
+            <ul style={{ margin: 0, paddingLeft: 18, fontSize: 12.5 }}>
+              {plan.confirmationReasons.map((reason) => (
+                <li key={reason}>{reason}</li>
+              ))}
+            </ul>
           </div>
         ) : null}
 
@@ -119,7 +132,7 @@ export function EnablementPlanModal(props: EnablementPlanModalProps): ReactEleme
               <div key={item.installPath} className={itemClass}>
                 <div className="ag-row-between" style={{ width: "100%" }}>
                   <strong>
-                    {item.scope === "global" ? "全局作用域" : "项目作用域"} ·{" "}
+                    {item.scope === "global" ? "所有项目通用（全局）" : "仅当前项目"} ·{" "}
                     {item.requestedHosts.map((h) => HOST_DISPLAY_NAMES[h]).join(" + ")}
                   </strong>
                   <StatusBadge tone={operationTone(item)}>
@@ -127,19 +140,15 @@ export function EnablementPlanModal(props: EnablementPlanModalProps): ReactEleme
                   </StatusBadge>
                 </div>
 
-                <div className="ag-muted ag-break-all">
-                  目标安装路径: <code>{item.installPath}</code>
-                </div>
-
                 {isShared ? (
                   <div className="ag-banner ag-banner--info" style={{ width: "100%" }}>
                     <span>
-                      共享物理目录联动：该目录由 [
-                      {item.sharedHosts.map((h) => HOST_DISPLAY_NAMES[h]).join("、")}] 共享
+                      共用技能文件夹提醒：此文件夹由 [
+                      {item.sharedHosts.map((h) => HOST_DISPLAY_NAMES[h]).join("、")}] 共同读取
                       {item.linkedOtherHosts.length > 0
-                        ? `（联动影响其他宿主：${item.linkedOtherHosts.map((h) => HOST_DISPLAY_NAMES[h]).join("、")}）`
+                        ? `（会同步影响：${item.linkedOtherHosts.map((h) => HOST_DISPLAY_NAMES[h]).join("、")}）`
                         : ""}
-                      ，底层仅执行 1 次物理变更。
+                      ，只需改动 1 处即可同时生效。
                     </span>
                   </div>
                 ) : null}
@@ -147,25 +156,32 @@ export function EnablementPlanModal(props: EnablementPlanModalProps): ReactEleme
                 {item.occupyingAssetId && item.occupyingAssetId !== plan.assetId ? (
                   <div className="ag-subcard" style={{ width: "100%" }}>
                     <div>
-                      <strong>同名受管资产切换影响对比：</strong>
-                    </div>
-                    <div className="ag-muted">
-                      当前占用资产: <code>{item.occupyingAssetId}</code>
-                    </div>
-                    <div className="ag-muted">
-                      目标切换资产: <code>{plan.assetId}</code>
+                      <strong>同名技能版本替换确认：</strong>
+                      <span className="ag-secondary">
+                        该位置已开启另一个同名技能版本，确认后将直接切换为当前选中的版本。
+                      </span>
                     </div>
                   </div>
                 ) : null}
 
                 {item.existingOwnership && item.blocked && !item.canSwitchWithConfirmation ? (
                   <div style={{ fontSize: 12.5 }}>
-                    <strong>阻断原因（{OWNERSHIP_LABELS[item.existingOwnership]}）：</strong>
-                    {item.conflictMessage ?? "目标位置存在不可直接覆盖的冲突"}
+                    <strong>无法开启原因（{OWNERSHIP_LABELS[item.existingOwnership]}）：</strong>
+                    {item.conflictMessage ?? "目标位置已有未纳管的原文件，为保护数据不会覆盖"}
                   </div>
                 ) : item.conflictMessage ? (
                   <div style={{ fontSize: 12.5 }}>{item.conflictMessage}</div>
                 ) : null}
+
+                <TechnicalDetailsDisclosure
+                  items={[
+                    { label: "目标目录位置", value: item.installPath },
+                    { label: "目标技能编号", value: plan.assetId },
+                    ...(item.occupyingAssetId && item.occupyingAssetId !== plan.assetId
+                      ? [{ label: "当前已开启编号", value: item.occupyingAssetId }]
+                      : []),
+                  ]}
+                />
               </div>
             );
           })}
@@ -183,7 +199,7 @@ export function EnablementPlanModal(props: EnablementPlanModalProps): ReactEleme
               onClick={() => void onConfirmSwitchAndExecute()}
               className="ag-btn ag-btn--warning"
             >
-              确认一步切换并启用
+              确认替换并开启
             </button>
           ) : plan.canExecute ? (
             <button
@@ -192,7 +208,7 @@ export function EnablementPlanModal(props: EnablementPlanModalProps): ReactEleme
               onClick={() => void onConfirmExecute()}
               className={`ag-btn ${plan.action === "enable" ? "ag-btn--primary" : "ag-btn--danger"}`}
             >
-              {plan.action === "enable" ? "确认执行启用" : "确认执行停用"}
+              {plan.action === "enable" ? "确认开启" : "确认关闭"}
             </button>
           ) : null}
         </div>

@@ -33,6 +33,7 @@ export function registerUs4AuthoringHandlers(router: StudioIpcRouter): void {
       kind: payload.kind,
       authoringMode: payload.authoringMode,
       ...(payload.description !== undefined ? { description: payload.description } : {}),
+      ...(payload.templateId !== undefined ? { templateId: payload.templateId } : {}),
     });
   });
 
@@ -91,6 +92,7 @@ export function registerUs4AuthoringHandlers(router: StudioIpcRouter): void {
       assetId: payload.assetId,
       ...(payload.versionLabel ? { versionLabel: payload.versionLabel } : {}),
       ...(payload.note !== undefined ? { note: payload.note } : {}),
+      allowCompatWarnings: payload.allowCompatWarnings,
     });
   });
 }

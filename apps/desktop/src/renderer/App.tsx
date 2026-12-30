@@ -34,20 +34,18 @@ export type StudioNavSection =
 export interface NavItem {
   readonly id: StudioNavSection;
   readonly zhLabel: string;
-  readonly enLabel: string;
   readonly icon: StudioIconName;
 }
 
 export interface NavGroup {
   readonly groupId: "workspace" | "assets" | "operations";
-  readonly groupLabel: "工作台" | "资产与编排" | "宿主与系统";
+  readonly groupLabel: "工作台" | "技能与组合" | "工具与维护";
   readonly items: readonly NavItem[];
 }
 
 const OVERVIEW_NAV_ITEM: NavItem = {
   id: "overview",
   zhLabel: "概览",
-  enLabel: "Overview",
   icon: "overview",
 };
 
@@ -59,21 +57,21 @@ export const STUDIO_NAV_GROUPS: readonly NavGroup[] = [
   },
   {
     groupId: "assets",
-    groupLabel: "资产与编排",
+    groupLabel: "技能与组合",
     items: [
-      { id: "library", zhLabel: "技能库", enLabel: "Library", icon: "library" },
-      { id: "sources", zhLabel: "来源", enLabel: "Sources", icon: "sources" },
-      { id: "workflows", zhLabel: "工作流", enLabel: "Workflows", icon: "workflows" },
+      { id: "library", zhLabel: "技能库", icon: "library" },
+      { id: "sources", zhLabel: "来源", icon: "sources" },
+      { id: "workflows", zhLabel: "工作流", icon: "workflows" },
     ],
   },
   {
     groupId: "operations",
-    groupLabel: "宿主与系统",
+    groupLabel: "工具与维护",
     items: [
-      { id: "updates", zhLabel: "更新中心", enLabel: "Updates", icon: "updates" },
-      { id: "agents", zhLabel: "宿主管理", enLabel: "Agents", icon: "agents" },
-      { id: "doctor", zhLabel: "健康检查", enLabel: "Doctor", icon: "doctor" },
-      { id: "settings", zhLabel: "设置", enLabel: "Settings", icon: "settings" },
+      { id: "updates", zhLabel: "更新中心", icon: "updates" },
+      { id: "agents", zhLabel: "应用工具", icon: "agents" },
+      { id: "doctor", zhLabel: "健康检查", icon: "doctor" },
+      { id: "settings", zhLabel: "设置", icon: "settings" },
     ],
   },
 ];
@@ -112,12 +110,12 @@ export function App(): ReactElement {
       window.skillStudio.invoke<RegisteredLibrary | null>("library:getActive"),
     ]);
     if (!listResp.ok) {
-      setTopErrorMessage(listResp.error?.message ?? "读取已登记资产库列表失败");
+      setTopErrorMessage(listResp.error?.message ?? "读取技能库列表失败");
     } else if (listResp.data) {
       setLibraries(listResp.data);
     }
     if (!activeResp.ok) {
-      setTopErrorMessage(activeResp.error?.message ?? "读取当前活动资产库失败");
+      setTopErrorMessage(activeResp.error?.message ?? "读取当前技能库失败");
     } else {
       setActiveLibrary(activeResp.data ?? null);
     }
@@ -133,7 +131,7 @@ export function App(): ReactElement {
       libraryIdOrDir: libraryId,
     });
     if (!resp.ok) {
-      setTopErrorMessage(resp.error?.message ?? "切换活动资产库失败");
+      setTopErrorMessage(resp.error?.message ?? "切换技能库失败");
       return;
     }
     setFocusedAssetId(null);
@@ -234,7 +232,7 @@ export function App(): ReactElement {
     }
     return (
       <div className="ag-card">
-        <p className="ag-secondary">当前模块：{activeItem.zhLabel}</p>
+        <p className="ag-secondary">当前页面：{activeItem.zhLabel}</p>
       </div>
     );
   }
@@ -248,7 +246,7 @@ export function App(): ReactElement {
           </span>
           <div className="ag-brand-text">
             <strong className="ag-brand-title">Skill Studio</strong>
-            <span className="ag-brand-subtitle">本地优先个人资产库</span>
+            <span className="ag-brand-subtitle">我的本地技能管家</span>
           </div>
         </div>
 
@@ -281,13 +279,12 @@ export function App(): ReactElement {
         <header className="ag-topbar ag-drag-region">
           <div className="ag-topbar__heading">
             <h1 className="ag-topbar__title">{activeItem.zhLabel}</h1>
-            <span className="ag-topbar__subtitle">{activeItem.enLabel}</span>
           </div>
 
           <div className="ag-topbar__controls ag-no-drag">
             {libraries.length > 0 ? (
               <label className="ag-topbar__lib-picker">
-                <span>当前资产库:</span>
+                <span>当前技能库:</span>
                 <select
                   aria-label="切换当前活动资产库"
                   value={activeLibrary?.libraryId ?? ""}
@@ -300,13 +297,13 @@ export function App(): ReactElement {
                 >
                   {libraries.map((lib) => (
                     <option key={lib.libraryId} value={lib.libraryId}>
-                      {lib.displayName} ({lib.isGitRepo ? "Git" : "本地目录"})
+                      {lib.displayName} ({lib.isGitRepo ? "Git 同步" : "本地文件夹"})
                     </option>
                   ))}
                 </select>
               </label>
             ) : (
-              <span className="ag-muted">尚未激活资产库</span>
+              <span className="ag-muted">尚未打开技能库</span>
             )}
 
             <GitStatusBarBadge
@@ -361,7 +358,7 @@ export function App(): ReactElement {
             data-testid={`view-${activeNav}`}
             className={`ag-view-section${isLibrarySplitView ? " ag-view-section--fill" : ""}`}
           >
-            <Suspense fallback={<div className="ag-muted">加载视图中...</div>}>
+            <Suspense fallback={<div className="ag-muted">正在加载页面...</div>}>
               {renderActiveMainView()}
             </Suspense>
           </section>

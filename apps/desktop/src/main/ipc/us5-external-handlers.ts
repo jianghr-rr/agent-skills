@@ -49,14 +49,22 @@ export function registerUs5ExternalHandlers(router: StudioIpcRouter): void {
     return await importExternalCopy(ctx, {
       installPath: p.installPath,
       ...(p.skillName ? { skillName: p.skillName } : {}),
+      acknowledgeSecurityRisks: p.acknowledgeSecurityRisks,
     });
   });
 
   router.register("external:planAdopt", IpcExternalPlanAdoptRequestSchema, async (ctx, p) => {
-    return await planAdopt(ctx, { installPath: p.installPath });
+    return await planAdopt(ctx, {
+      installPath: p.installPath,
+      acknowledgeSecurityRisks: p.acknowledgeSecurityRisks,
+    });
   });
 
   router.register("external:executeAdopt", IpcExternalExecuteAdoptRequestSchema, async (ctx, p) => {
-    return await executeAdopt(ctx, { installPath: p.installPath, planDigest: p.planDigest });
+    return await executeAdopt(ctx, {
+      installPath: p.installPath,
+      acknowledgeSecurityRisks: p.acknowledgeSecurityRisks,
+      planDigest: p.planDigest,
+    });
   });
 }
