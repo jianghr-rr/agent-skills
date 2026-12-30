@@ -10,7 +10,12 @@
     "includes": [
       "**",
       "!**/dist",
+      "!**/out",
+      "!**/release",
       "!**/coverage",
+      "!**/test-results",
+      "!**/playwright-report",
+      "!**/*.tsbuildinfo",
       "!.specify",
       "!.agents",
       "!.claude",

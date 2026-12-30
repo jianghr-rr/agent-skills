@@ -81,3 +81,19 @@
 2. **`skills.json` 备选清单方案（保留备选）**：仅当未来 Antigravity 版本改变目录软链扫描行为时按 ADR-0005 启用。
 3. **`disable-model-invocation: true` 行为实测（待验证 · 留待真实宿主专项实测）**：尚未在真实 Antigravity 中对 `user-invoked` Skill（如 Feature `019` 引入的 `grill-with-docs` 与 `to-prd`）做隐式拒触发专项实测，兼容性矩阵继续诚实标注为“尚未确认”，并在所有 `user-invoked` Skill 正文首段保留显式人工确认与只读/拒发单护栏兜底。
 4. **内置 Slash Command 同名避让（已落地 · Feature `019`）**：Antigravity 官方内置 `/grill-me` 命令，自定义同名 Skill 无法保证跨版本稳定覆盖或预期优先级，故本仓仅分发融合完整决策树与受控领域文档能力的 `grill-with-docs`，不分发同名 `grill-me`。
+
+---
+
+## 6. Skill Studio 平台宿主适配与未核实外部能力诚实边界（PRD `U-01`～`U-07` / `FR-024`）
+
+对照 [Skill Studio PRD](skill-studio/PRD.md) 第 9.2 节与项目宪章第三、五原则，平台软件与本文档对以下 7 项依赖外部宿主或运行环境实证的能力严格执行诚实标注与保守防御策略，**绝不在缺乏真实会话证据时宣称“已全面支持”或以估算值冒充实测结果**：
+
+| PRD 编号 | 外部能力事项 | 当前实证状态 | Skill Studio 引擎、界面与 CLI 的诚实处置边界 |
+| --- | --- | --- | --- |
+| **`U-01`** | 三个宿主的实际加载及完整优先级细则 | **部分已实证 / 其余尚未确认**（仅实证 Antigravity 全局 `~/.gemini/config/skills/` 优先于 `~/.agents/skills/`，三端跨项目/全局完整热重载与同名遮蔽全矩阵尚未逐一在真实会话实证） | 严格区分 `installState`、`enableState` 与 `hostLoadState`：仅对已实证的 Antigravity 全局遮蔽标记 `hostLoadState: "shadowed"`，其余缺乏宿主实时会话证据时固定输出 `hostLoadState: "unknown"`（界面显式展示“未知”） |
+| **`U-02`** | 真实 Skill 调用记录的可获取性 | **尚未确认**（三端宿主目前均无统一、稳定公开的本地 Skill 调用计数协议） | `ReviewRecord.verifiedInvocationState` 默认固定为 `"unknown"` 且禁止写入伪造调用时间；定期回顾清单仅依据可核实的收藏、查看、版本更新与人工复核时间提示，绝不凭文件访问时间猜测调用频率 |
+| **`U-03`** | 第三方工具遗留安装的来源信息 | **尚未确认 / 按证据分级**（外部手动复制或不同社区工具遗留目录缺乏统一元数据标准） | 外部溯源严格输出 `"verified" \| "probable" \| "unverified"` 三档可信度：仅当存在可核实 `.git` 远端/提交或可校验锁文件证据时才标为 `"verified"`；**仅凭目录同名一律固定为 `"unverified"`**，禁止当作已确认来源执行上游检查 |
+| **`U-04`** | GitHub 指定版本获取与匿名限流/历史重写限制 | **需要适配**（受 GitHub API/Git 匿名速率限制、私有仓权限及上游强推删库影响） | 默认复用本机系统 Git/SSH/`gh` 与系统钥匙串（零明文落盘）；限流或断网时明确标记 `"check-failed"`（严格区分于 `"up-to-date"`）并完整保留本地当前可用版本；`backup restore --from-lock` 无法获取锁定版本时立即报错中止，严禁静默替换为上游最新版 |
+| **`U-05`** | 两层组合工作流跨三端宿主的自动子调用执行可靠性 | **尚未确认**（Tier 2 导出包结构与 Tier 3 `evals` Schema 已通过校验，但不同宿主对嵌套子 Skill 的自动调度能力存在差异且待真实宿主会话逐端实测） | 严格区分管理层依赖编排与运行期模型执行：启用时将展开依赖去重安装至目标目录，并在编译生成的标准 `SKILL.md` 中强制写入阶段输入输出、人工确认门禁及**宿主不支持自动子调用时的停机回退护栏** |
+| **`U-06`** | 桌面应用打包与跨系统兼容性 | **macOS 本机打包已验证 / 跨系统与公证分发待验证**（已在当前 macOS 开发环境验证 Electron `.app` 打包与沙箱冷启动；Apple Developer 公证签名、跨 macOS 大版本兼容及后续 Windows/Linux 桌面安装包尚未做多机实证） | 首期桌面端仅声明支持 macOS 本地构建与验收，核心引擎与 `skill-studio` CLI 兼容 macOS/Linux；Windows 桌面支持明确列为后续扩展计划 |
+| **`U-07`** | Git 认证及跨环境同步可用性 | **需要适配**（依赖用户本机 SSH Agent、Git Credential Helper、GPG 签名或企业代理环境配置） | Git 同步定位为纯可选增强（非 Git 普通目录 100% 无感可用）；所有 `git` 子进程强制 `execFile` 参数数组（`shell: false`）与 `GIT_TERMINAL_PROMPT=0` 防挂起，剥离日志中的内嵌 URL 凭据，且遇到复杂合并冲突立即返回退出码 `4` 安全停机交由外部专业 Git 工具处理 |

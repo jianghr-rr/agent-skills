@@ -1,0 +1,15 @@
+appId: io.skillstudio.desktop
+productName: Skill Studio
+directories:
+  buildResources: build
+  output: release
+files:
+  - out/**/*
+  - package.json
+mac:
+  category: public.app-category.developer-tools
+  target:
+    - dmg
+    - dir
+dmg:
+  artifactName: "${productName}-${version}-${arch}.${ext}"

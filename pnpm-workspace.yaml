@@ -1,2 +1,11 @@
 packages:
+  - "packages/*"
+  - "apps/desktop"
   - "skills/*"
+allowBuilds:
+  electron-winstaller: false
+overrides:
+  tar: "^8.2.3"
+minimumReleaseAgeExclude:
+  - electron@45.8.3
+  - tar@8.2.3
