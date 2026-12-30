@@ -1,107 +1,221 @@
-# agent-skills
+# agent-skills & Skill Studio
 
-跨项目复用的通用 Agent Skills 仓库，基于 [Agent Skills 规范](https://agentskills.io)，一份源码同时给 OpenAI Codex、Claude Code 和 Google Antigravity 使用。
+本地优先的个人 Agent Skill 资产管理平台 **Skill Studio**（macOS 独立桌面应用 + macOS/Linux 命令行 `skill-studio` + 共享 Node.js 核心管理引擎），以及过渡期同仓物理隔离共存的 5 个跨项目通用 [Agent Skills](https://agentskills.io)，统一兼容 **OpenAI Codex**、**Claude Code** 和 **Google Antigravity**。
 
-## Skills
+每个通用 Skill 都能脱离管理端单独使用。[Skill Studio 平台概览](#skill-studio-个人资产管理平台) · [快速开始](#快速开始) · [选择 Skill](#选择-skill) · [调用示例](#调用示例) · [安装选项](#安装选项) · [更新与卸载](#更新与卸载) · [常见问题](#常见问题)
 
-| 名称 | 版本 | 类型 / 调用模式 | 说明 |
-| --- | --- | --- | --- |
-| [frontend-init](skills/frontend-init/SKILL.md) | `0.7.0` | `scaffold` · `model-invoked` | React（Vite、TanStack Start、Next.js App Router）与 Vue 前端项目初始化（`create`）、工程审计（`audit`）与增量改进（`enhance`） |
-| [logging](skills/logging/SKILL.md) | `0.2.0` | `guidance` · `model-invoked` | 跨语言/跨平台通用日志工程（盘点、审计、设计选型、脱敏、请求关联、GLA 参考栈、只读校验脚本与排障运维） |
-| [brainstorming](skills/brainstorming/SKILL.md) | `0.1.0` | `guidance` · `model-invoked` | 前置需求动机澄清、强制 2–3 个实质不同方案比选、分节设计回述、四项规格自检 + 实施者视角复核（批准前零实施） |
-| [grill-with-docs](skills/grill-with-docs/SKILL.md) | `0.1.0` | `guidance` · `user-invoked` | 代码与文档事实先行查证、设计决策树前沿苏格拉底式追问（默认只读，经明确授权后受控维护纯领域词典与三重门槛 ADR） |
-| [to-prd](skills/to-prd/SKILL.md) | `0.1.0` | `guidance` · `user-invoked` | 基于既定讨论结论与项目领域语言零虚构综合产出 9 节结构化 PRD 草稿（不重做访谈，线上发布置于独立四要素确认门禁后） |
+## Skill Studio 个人资产管理平台
 
-### 前置需求探索与 PRD 推荐协作流
+**Skill Studio** 将个人 Skill 管理软件与用户个人资产库物理分离（无需云端账户、不强制绑定 Git、首期不接入任何 AI/Embedding 服务），桌面端主进程与 `skill-studio` CLI 在进程内共享同一套领域管理引擎 `@skill-studio/engine`：
 
-`brainstorming`、`grill-with-docs` 与 `to-prd` 彼此**零硬依赖**（任意单包复制到外部项目均可独立运行），组合使用时可构成从模糊想法到正式工程规格的前置漏斗（详见 [前置需求技能集设计](docs/upstream-req-skills-design.md)）：
-
-```text
-模糊构想 ──▶ brainstorming（动机探索 + 2–3 方案比选 + 分节设计自检）
-               │
-               ▼ （按需显式调用：压测复杂业务边界与统一领域术语）
-         grill-with-docs（查证代码事实 + 决策树追问 + 可选授权同步词典/ADR）
-               │
-               ▼ （显式调用：将已拍板结论凝固为跨会话文档）
-            to-prd（9 节结构化 PRD 预览 / 授权本地草稿 / 四要素受控发布）
-               │
-               ▼ （可选：进入工程规格与任务实施流水线）
-         speckit-specify / 目标项目实施计划
-```
-
-- **调用约定**：`brainstorming` 支持模型在开放式方案探索时自动激活；`grill-with-docs` 与 `to-prd` 为显式手动触发（Codex 使用 `$grill-with-docs` / `$to-prd`，Claude Code 使用 `/grill-with-docs` / `/to-prd`，Google Antigravity 使用 `/grill-with-docs` / `/to-prd` 或在提示词中直接点名调用）。仓库不分发同名 `grill-me`，以避免与 Antigravity 内置 `/grill-me` 命令冲突。
-
-## 使用
-
-需要 Node.js `>= 22.13` 和 `pnpm`。
+- **独立资产身份与四层存储**：基于 `ast_<ulid>` 支持多个同名资产（不同来源、本地改编、开发源码与稳定快照）在资产库并存；用户资产库纯文本清单（L1）、应用受管版本与稳定快照存储（L2）、`node:sqlite` 本地个人中文备注/标签/回顾/绑定数据（L3）与现场宿主软链核验及无凭据离线备份包（L4）物理分治。
+- **全生命周期安全闭环**：来源关注订阅与按需勾选收藏、三端宿主与项目级启停预览（共享物理目录自动去重、受管同名确认后一步原子切换、未接管外部资产严禁覆盖）、单资产子路径粒度更新检查与四级更新策略（标准/谨慎/锁定/暂停）及单项回退。
+- **开发/稳定双态、存量纳管、两层工作流与可选 Git 助手**：自研与改编开发态编辑零污染已启用稳定快照；外部安装来源可信度分级、无损副本导入与可回滚显式接管（`Adopt`）；两层有向无环图（DAG）组合工作流可视化拖拽编排与手写双模式协同（外部手改 SHA-256 冲突暂停保护）；六类只读健康检查（`Doctor`）、零凭据离线完整备份恢复及可选勾选文件 Git 同步助手（复杂合并冲突立即安全停机）。
+- **未核实外部能力诚实边界**：对宿主实际加载细节与真实调用统计等缺乏可靠实证的信息，界面、CLI 与文档统一诚实标记为 `unknown` / `尚未确认`，详见[多宿主兼容性矩阵](docs/host-compatibility.md)与 [Skill Studio PRD](docs/skill-studio/PRD.md)。
 
 ```bash
-pnpm install
-pnpm verify
+pnpm studio:build                            # 构建共享契约、管理引擎、CLI 与 Electron 桌面端
+pnpm studio:cli -- --help                    # 调用 skill-studio 统一命令行入口
+pnpm studio:desktop:dev                      # 启动 Skill Studio 桌面应用开发环境
+pnpm test:e2e                                # 在隔离临时沙箱运行 Playwright Electron E2E-01~E2E-11
+pnpm --filter @skill-studio/desktop run build:mac  # 打包 macOS 独立桌面应用产物 (.app)
 ```
 
-### 安装与卸载
+> **过渡期共存与存量无损迁出说明**：当前仓库在 `packages/*`、`apps/desktop` 与存量 `skills/*` 间保持物理隔离共存；存量通用 Skill 向独立个人资产库的只读迁出预演与分步回滚流程见[存量迁出方案与回滚手册](docs/skill-studio/migration-plan.md)。
 
-Skill 通过软链接安装到宿主目录，默认目标是 `codex` 和 `claude`。遇到冲突不会覆盖已有文件，卸载也只移除指向本仓库的链接。
+## 快速开始
+
+以在 **Codex** 中使用 `brainstorming` 为例。以下命令在终端执行，需要 Git、Node.js 22.13 或更高版本，以及 [pnpm](https://pnpm.io/installation)（仓库指定 `11.5.2`）。
+
+### 1. 获取仓库
+
+选择一个可以长期保留的目录。CLI 通过软链接让 Agent 读取这里的 Skill，移动或删除仓库会使链接失效。
 
 ```bash
-# 查看仓库内的 Skill 与各宿主安装状态
-pnpm skills:list
-
-# 安装（默认目标：codex,claude）
-pnpm skills:install frontend-init
-pnpm skills:install frontend-init --target antigravity
-pnpm skills:install frontend-init --all-targets
-pnpm skills:install --all --dry-run
-
-# 安装到指定项目目录（同路径自动去重）
-pnpm skills:install frontend-init --scope project --project <dir> --all-targets
-
-# 卸载
-pnpm skills:uninstall frontend-init
-pnpm skills:uninstall frontend-init --all-targets
+git clone https://github.com/jianghr-rr/agent-skills.git
+cd agent-skills
+pnpm install --frozen-lockfile
 ```
 
-支持的安装目标：
+`pnpm install` 只安装管理工具的依赖。后续所有 `pnpm skills:*` 命令都在这个仓库的根目录执行。
 
-| Target | 全局目录 |
+### 2. 安装一个 Skill
+
+下面是全局安装，当前用户的所有项目都能使用。如果只想在一个项目使用，请改用[项目级安装](#只安装到一个项目)。
+
+```bash
+# 预览将要创建的链接
+pnpm skills:install brainstorming --target codex --dry-run
+
+# 安装并查看状态
+pnpm skills:install brainstorming --target codex
+pnpm skills:list --target codex
+```
+
+找到 `brainstorming` 这一行，看到 `codex:linked-managed` 就表示链接已指向本仓库。使用 Claude Code 或 Google Antigravity 时，把上面三条命令的 `codex` 分别换成 `claude` 或 `antigravity`。
+
+### 3. 在自己的项目中调用
+
+用 Agent 打开你要处理的项目，新建会话，把对应示例发到**对话框**：
+
+| 工具 | 输入示例 |
 | --- | --- |
-| `codex` | `~/.codex/skills/` |
-| `claude` | `~/.claude/skills/` |
-| `antigravity` | `~/.gemini/config/skills/` |
-| `agents` | `~/.agents/skills/` |
+| Codex | `$brainstorming 我想让用户批量导出订单。先帮我厘清需求，再比较几种实现方案。` |
+| Claude Code | `/brainstorming 我想让用户批量导出订单。先帮我厘清需求，再比较几种实现方案。` |
+| Google Antigravity | `请使用 brainstorming 帮我梳理订单批量导出的需求，并比较几种实现方案。` |
 
-`--all-targets` 对应 `codex`、`claude`、`antigravity` 三个宿主。各宿主差异见 [多宿主兼容性](docs/host-compatibility.md)。
+接下来，Agent 会先了解导出量、等待时间等约束，再比较 2–3 种方案并给出建议。你可以在讨论中调整范围，确认方案后再进入实现。
 
-### 开发与校验
+## 选择 Skill
+
+| 你想做什么 | Skill | 版本 | 调用方式 |
+| --- | --- | --- | --- |
+| 想法还不明确，需要比较方案和取舍 | [brainstorming](skills/brainstorming/SKILL.md) | 0.1.0 | 可自动触发 |
+| 已有方案，想结合代码追问业务规则、权限和边界条件 | [grill-with-docs](skills/grill-with-docs/SKILL.md) | 0.1.0 | 显式调用 |
+| 已有评审结论，需要整理为 9 节 Markdown 产品需求文档（PRD） | [to-prd](skills/to-prd/SKILL.md) | 0.1.0 | 显式调用 |
+| 创建 React 或 Vue 项目、只读审计现有工程或逐步补齐配置 | [frontend-init](skills/frontend-init/SKILL.md) | 0.7.0 | 可自动触发 |
+| 设计结构化日志、检查敏感信息脱敏、关联请求或排查采集问题 | [logging](skills/logging/SKILL.md) | 0.2.0 | 可自动触发 |
+
+所有 Skill 都可以点名使用。标为“可自动触发”的 Skill 也可以直接描述任务，由 Agent 判断是否使用。实际触发行为取决于工具和版本，详见[多宿主兼容性](docs/host-compatibility.md)。
+
+## 调用示例
+
+以下示例使用 Codex。换用 Claude Code 或 Google Antigravity 时，先把安装命令中的 `--target codex` 改成 `--target claude` 或 `--target antigravity`，再把提示词中的 `$名称` 改成 `/名称`。Google Antigravity 也可以直接说“请使用 …”。
+
+### 从一个想法到 PRD
+
+接着快速开始的订单导出示例，先在终端补装两个 Skill：
 
 ```bash
-pnpm skills:create <name>          # 创建新 Skill 及 evals/<name>/ 骨架（支持 --kind）
-pnpm skills:validate [name]        # 静态校验（支持 --strict）
-pnpm skills:doctor                 # 检查链接状态、冲突与高优先级目录遮蔽
-pnpm skills:version-sync [name]    # 将 package.json 版本同步到 SKILL.md 和 evals.json
-pnpm verify                        # 运行 Biome、tsc、测试、构建、严格校验与仓库完整性检查
+pnpm skills:install grill-with-docs to-prd --target codex
 ```
 
-## 目录结构
+**方案初步确定后**，在对话中让 Agent 对照现有实现追问。如果需要新建会话才能看到刚安装的 Skill，把上一轮的方案摘要一起发过去。
 
-```text
-skills/           对外分发的通用 Skill，每个目录可独立运行，不依赖本仓 node_modules
-evals/            行为评估用例与报告，不随 Skill 运行时分发
-src/              生命周期 CLI、宿主适配与静态校验器
-tests/            单元测试与隔离环境集成测试（不触碰真实用户目录）
-docs/             架构、规范、路线与 ADR
-specs/            Spec Kit 功能规格与实施记录
-.agents/ .claude/ 仅用于开发本仓库的 speckit-* 工具 Skill，不对外安装
+> $grill-with-docs 我们倾向于异步导出。请先查现有订单查询和权限代码，再逐个问我还没定的规则，尤其是导出范围、下载权限和文件过期时间。先不要改文件。
+
+**规则确认后**，把结论整理成可评审的文档：
+
+> $to-prd 根据刚才确认的订单导出方案起草 PRD。把未决问题单独列出，先在对话中预览。
+
+如果已经有评审纪要，可以直接把纪要交给 `to-prd`，无需先运行另外两个 Skill。`grill-with-docs` 默认只读；`to-prd` 默认在对话中预览，写入本地文件时需指定路径，发布到线上工单系统需另行确认。
+
+### 审计前端和日志
+
+```bash
+pnpm skills:install frontend-init logging --target codex
 ```
 
-## 文档
+在目标项目中按需选用：
 
-- [协作规范 (AGENTS.md)](AGENTS.md) · [项目宪章](.specify/memory/constitution.md)
-- [架构设计](docs/architecture.md) · [架构决策 (ADR)](docs/adr/)
-- [多宿主兼容性](docs/host-compatibility.md) · [实施路线](docs/roadmap.md)
-- [Skill 编写规范](docs/skill-authoring.md) · [新增 Skill 手册](docs/new-skill-playbook.md)
-- [开发与发布说明](docs/Contributing.md) · [Spec Kit 环境](tools/spec-kit/README.md)
+> $frontend-init 只读审计当前 React 项目的构建、类型检查和 CI 配置。按优先级列出问题，附上对应文件和改进建议。
+
+> $logging 从订单导出接口追踪到后台任务，检查能否用同一个请求标识串起日志，并指出哪些字段可能泄露个人信息。
+
+## 安装选项
+
+### 选择工具和范围
+
+`install`、`list` 和 `uninstall` 默认操作 **Codex 和 Claude Code 的全局目录**。可以用 `--target` 指定一个或多个目标，用 `--scope project` 限定到项目。
+
+| `--target` | 用途 | 全局目录 | 项目根目录下的路径 |
+| --- | --- | --- | --- |
+| `codex` | OpenAI Codex | `~/.codex/skills/` | `.agents/skills/` |
+| `claude` | Claude Code | `~/.claude/skills/` | `.claude/skills/` |
+| `antigravity` | Google Antigravity | `~/.gemini/config/skills/` | `.agents/skills/` |
+| `agents` | 跨工具共享目录 | `~/.agents/skills/` | `.agents/skills/` |
+
+`--all` 选择全部通用 Skill；`--all-targets` 选择三个工具，不额外选择 `agents`。以下命令按需选一条：
+
+```bash
+# 给 Codex 和 Google Antigravity 安装两个 Skill
+pnpm skills:install frontend-init logging --target codex,antigravity
+
+# 给 Claude Code 安装全部通用 Skill
+pnpm skills:install --all --target claude
+
+# 预览把全部通用 Skill 安装到三个工具的操作
+pnpm skills:install --all --all-targets --dry-run
+```
+
+### 只安装到一个项目
+
+下面把快速开始中的 `brainstorming` 安装到一个项目，供三个工具共用。只用 Codex 时，将两条命令中的 `--all-targets` 换成 `--target codex`。
+
+把 `../my-app` 换成已存在的项目目录。路径相对于本仓库根目录解析，不能指向本仓库或其子目录。
+
+```bash
+pnpm skills:install brainstorming --scope project --project ../my-app --all-targets
+pnpm skills:list --scope project --project ../my-app --all-targets
+```
+
+Codex 和 Google Antigravity 在项目中共用 `.agents/skills/`，CLI 只创建一份链接。移除这份链接会同时影响两个工具。
+
+### 手动复制单个 Skill
+
+如果希望项目保留一份独立副本，可以把整个 `skills/<名称>/` 目录复制到上表对应位置。例如，复制后应能在目标项目中找到 `.agents/skills/logging/SKILL.md`。
+
+保留同目录下的脚本、参考资料和模板。副本不依赖本仓库的 `node_modules`，运行随附的 `.mjs` 脚本需要 Node.js 22.13 或更高版本。手动复制的目录需要自行更新和删除。
+
+## 更新与卸载
+
+**更新**：在本仓库根目录拉取最新代码。已有链接会指向更新后的内容，无需逐个重装。重新打开 Agent 会话即可加载新版本。
+
+```bash
+git pull --ff-only
+pnpm install --frozen-lockfile
+pnpm skills:list --all-targets
+```
+
+**卸载**：沿用安装时的目标和范围。CLI 只移除指向本仓库的受管链接，保留源码、普通目录和外部链接。准备移动仓库时，先卸载，移动后再安装。
+
+```bash
+# 卸载快速开始中安装的全局 Skill
+pnpm skills:uninstall brainstorming --target codex
+
+# 卸载项目级示例中的 Skill
+pnpm skills:uninstall brainstorming --scope project --project ../my-app --all-targets
+```
+
+## 常见问题
+
+**安装时显示 `conflict` 或 `aborted`？** 目标目录已有同名文件、目录或其他链接时，CLI 默认中止整批安装。先查看输出中的冲突路径。若要保留冲突项并继续安装其他项，在安装命令后加 `--partial`。
+
+**安装后找不到 Skill？** 用与安装时相同的 `--target` 和作用域运行 `pnpm skills:list`。`missing` 表示该位置没有安装；`linked-managed` 表示链接正常。再确认 Agent 打开的是目标项目，并新建会话。仍找不到时，用以下命令只读检查失效链接、同名冲突和目录优先级：
+
+```bash
+pnpm skills:doctor
+pnpm skills:doctor --scope project --project ../my-app
+```
+
+**为什么列表里没有 `speckit-*`？** CLI 只管理 [skills/](skills/) 下的通用 Skill。`.agents/skills/` 和 `.claude/skills/` 中的 Spec Kit 工具用于开发本仓库，详见 [Spec Kit 使用说明](tools/spec-kit/README.md)。
+
+## 开发与贡献
+
+新增 Skill 前请阅读[新增 Skill 手册](docs/new-skill-playbook.md)和[编写规范](docs/skill-authoring.md)。
+
+| 目录 | 内容 |
+| --- | --- |
+| [packages/shared/](packages/shared/) | `@skill-studio/shared`：跨端 ULID、错误码与 Zod 运行时契约 |
+| [packages/engine/](packages/engine/) | `@skill-studio/engine`：桌面与 CLI 共享的纯 Node.js 四层存储与领域管理引擎 |
+| [packages/cli/](packages/cli/) | `@skill-studio/cli`：`skill-studio` 命令行入口与统一 JSON/表格输出 |
+| [apps/desktop/](apps/desktop/) | `@skill-studio/desktop`：Electron + React 19 本地优先桌面应用（macOS 首发） |
+| [skills/](skills/) | 过渡期共存通用 Skill（`frontend-init`、`logging`、`brainstorming`、`grill-with-docs`、`to-prd`） |
+| [evals/](evals/) | 模型行为评估用例和报告 |
+| [src/](src/) | 过渡期存量单仓校验与维护命令 |
+| [tests/](tests/) | 引擎单测、CLI 跨入口一致性、导出独立性与 Playwright Electron 沙箱 E2E 测试 |
+| [docs/](docs/) · [specs/](specs/) | 设计文档、ADR、PRD、存量迁出手册与功能规格记录 |
+
+```bash
+pnpm skills:create my-skill --kind guidance  # 创建 Skill 和评估骨架
+pnpm skills:validate my-skill --strict       # 严格校验单个 Skill
+pnpm skills:version-sync --check             # 检查版本是否一致
+pnpm verify                                 # 代码检查、类型检查、测试、构建、严格校验与仓库完整性检查
+```
+
+- [开发与发布](docs/Contributing.md) · [协作指令](AGENTS.md) · [项目宪章](.specify/memory/constitution.md)
+- [架构设计](docs/architecture.md) · [架构决策](docs/adr/) · [实施路线](docs/roadmap.md)
+- [需求探索与 PRD 设计](docs/upstream-req-skills-design.md) · [日志工程指南](docs/logging/README.md)
 
 ## License
 

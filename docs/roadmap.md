@@ -1,11 +1,26 @@
-# agent-skills 分阶段实施路线与验收标准
+# agent-skills & Skill Studio 分阶段实施路线与验收标准
 
-> **当前进度（2026-12-23）**：
+> **当前进度（2026-12-30）**：
+> - **Skill Studio 本地优先个人资产管理平台（Feature `021-skill-studio` · `P1` → `P2` → `P3` 全里程碑）**：**`T001`–`T072` 已完成隔离沙箱工程交付与端到端回归验收**——落地宪章 `v2.0.0` 与配套 `ADR-0009`～`ADR-0011`、`@skill-studio/{shared,engine,cli,desktop}` 四包共享引擎架构、L1–L4 四层物理隔离存储、三端宿主只读扫描与精细启停（`P1`）、自研开发态/稳定快照隔离与存量外部可信度核验/导入/可回滚接管及六类只读健康检查与零凭据离线备份恢复（`P2`）、两层 DAG 组合工作流双模式创作与可选受控 Git 同步助手（`P3`）、macOS `.app` 桌面打包验证及存量 `skills/*` 无损迁出只读预演清单（[migration-plan.md](skill-studio/migration-plan.md)）。**分层质量状态**：Tier 1 确定性规则与跨入口一致性通过、Tier 2 编译工作流脱离管理端独立 `validateSkills({ strict: true })` 通过、Tier 3 工作流阶段确认与停止条件 `evals` `cases-defined / schema-valid`、Playwright Electron `E2E-01`～`E2E-11` 隔离沙箱验收通过；**三端真实宿主会话专项实测（含 PRD `U-01`～`U-07` 未核实外部能力）继续诚实保持待人工实证标注**。
 > - **v1 历史基线（Phase 0–5C）**：主流程全部完成，`skills/frontend-init/` 已交付至 **v0.4.0**。
 > - **v2 工程化升级（M1–M6）**：**M1–M6（Feature `008`–`013`）已全部完成验收**（见 [v2 升级设计包](v2-upgrade/04-speckit-and-roadmap.md) 与 [新增通用 Skill 标准开发手册](new-skill-playbook.md)），仓库已全面就绪支撑 Codex / Claude Code / Google Antigravity 三端通用 Skill 长期持续研发。
 > - **`frontend-init` 深度演进（Feature `015`–`017` → `v0.7.0`）**：Phase 1–3 全部完成验收——落地 Next.js App Router 全链路、现代/存量工具链探测与 5 类反例诊断（`015`）、G02 `#/*`/反 barrel/根目录布局与 G06 逐叶子路由棘轮（`016`）、Monorepo `--workspace` 子应用创建 + 模块化 `--modules` 增量补齐 + 2026 现代工程准则（`017`）（见 [v0.5 优化总体设计](frontend-init/v0.5-optimization-design.md)）。
 > - **通用 `logging` Skill（Feature `014`、`016`–`018`）**：Phase 0 架构设计（[docs/logging/](logging/README.md)）已完成并获确认，**Feature `014`（`v0.1.0` 核心基线）与 Feature `016`（`v0.2.0` GLA 参考栈 + 3 个确定性只读 `.mjs` 校验脚本 + Tier 2 CI，顺延避开并行 `015`）已交付验收**，后续按 `017`（多语言 + K8s）→ `018`（异构存储与全栈扩展）渐进演进。
 > - **前置需求探索、方案比选与 PRD 技能集（Feature `019` → `v0.1.0`）**：基于已确认的 [前置需求技能集设计](upstream-req-skills-design.md) 完成 `brainstorming`（`model-invoked`）、`grill-with-docs`（`user-invoked`）、`to-prd`（`user-invoked`）三个通用 `guidance` 技能的工程化适配、MIT 溯源、35 条评估基线与隔离多宿主回归验收（Tier 1 全部通过；Tier 2 不适用；三端真实宿主 Tier 3 待验证）。
+
+---
+
+## 0A. Skill Studio 个人资产管理平台里程碑（Feature `021-skill-studio`）
+
+> 需求基线、架构决策与存量迁出方案见 [Skill Studio PRD](skill-studio/PRD.md)、[总体架构](architecture.md)、[ADR-0009](adr/0009-library-separation-and-four-layer-storage.md)～[ADR-0011](adr/0011-shared-node-engine-for-electron-and-cli.md) 与 [存量迁出预演方案](skill-studio/migration-plan.md)（正式替代未实施的早期草稿 `020`）。
+
+| 阶段里程碑 | 覆盖用户故事 | 状态 | 核心交付物 | 分层验收证据与诚实边界 |
+| --- | --- | --- | --- | --- |
+| **治理与底座（Phase 1–2）** | `T001`–`T017` | 已完成 | 宪章 `v2.0.0`、`ADR-0009`～`ADR-0011`、`packages/{shared,engine,cli}`、`apps/desktop`、L1–L3（`node:sqlite` WAL）与沙箱夹具 `studio-sandbox.ts` | Tier 1 单测、单活动库唯一索引、原子软链切换与真实 `HOME` 零触碰断言通过 |
+| **Milestone 1（`P1` · 核心资产管理闭环 MVP）** | `US1`～`US3`（`T018`–`T039`） | 已完成（隔离沙箱全绿） | 非 Git/Git 建库与多库切换、三端只读扫描、中文个人知识与定期回顾归档、GitHub/本地来源关注与按需收藏（`ast_<ulid>` 同名并存）、多宿主共享目录联动启停与受管同名一步切换、子路径更新检查/四级策略/批量故障隔离与单项回退 | Tier 1 + 千级资产检索/只读扫描 `< 500ms` 基准 + Electron `E2E-01`、`E2E-02`、`E2E-03`、`E2E-07`、`E2E-10` 通过；宿主加载态与调用记录无实证时统一标为 `unknown` |
+| **Milestone 2（`P2` · 自研双态、存量纳管与离线安全底座）** | `US4`～`US6`（`T040`–`T057`） | 已完成（隔离沙箱全绿） | 自研/改编开发态与稳定快照零漂移隔离、内置 Markdown 编辑/预览与派生改编副本、外部安装三档来源可信度核验/无损导入/带回滚显式接管（`Adopt`，硬阻断 `speckit-*`）、六类只读 `Doctor`、零凭据 SHA-256 离线完整备份恢复、Desktop ↔ CLI 跨入口一致性 | Tier 1 + 跨入口 100% 判定一致集成测试 + Electron `E2E-04`、`E2E-05`、`E2E-08`、`E2E-09`（含断网换机恢复宿主重确认前 0 写入与损坏备份 0 覆盖）通过 |
+| **Milestone 3（`P3` · 两层组合工作流与可选 Git 助手）** | `US7`～`US8`（`T058`–`T069`） | 已完成（隔离沙箱全绿；真实宿主多步工作流待人工实测） | `workflow.spec.json` 可视化拖拽阶段编排与 `skill-workflow.json` 手写双模式协同、外部手改 SHA-256 冲突暂停、本机 `assetId` 显式绑定（禁静默猜测）、DFS 环路与 `compositeLayer <= 2` 强制上限、整套去重启用/引用阻断/升级影响树、可选受控勾选文件 Git 同步与合并冲突停机（退出码 `4`） | Tier 1 + Tier 2 独立空目录 `validateSkills({ strict: true })` 100% 通过 + Tier 3 `evals` `cases-defined / schema-valid` + Electron `E2E-06`、`E2E-11` 通过；跨真实宿主两层子调用执行可靠性维持 `尚未确认` |
+| **收官打包与存量迁出预演（Phase 11）** | `T070`–`T072` | 已完成（存量 `skills/*` 原封不动，待用户确认拆仓） | `skill-studio cutover-plan` 只读迁出预演器、`docs/skill-studio/migration-plan.md` 分步回滚手册、macOS `.app` 桌面打包启动验证与全仓 `pnpm verify` 回归 | 本机 macOS 桌面打包与冷启动 `< 2s` 验证通过；开发者本机真实宿主全局目录 0 改动；存量 `skills/*` 在用户正式确认拆仓前保持原状 |
 
 ---
 
