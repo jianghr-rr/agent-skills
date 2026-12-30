@@ -154,3 +154,6 @@ agent-skills/
 | ADR-0006 | Spec Kit 三端共存与多 Feature 并行隔离规范 | 已采纳（2026-12-21） | [0006-speckit-three-host-coexistence-and-parallel-features.md](adr/0006-speckit-three-host-coexistence-and-parallel-features.md) |
 | ADR-0007 | 单一综合 `logging` Skill、`guidance` 分级与五层渐进式架构 | 已采纳（2026-12-21） | [0007-logging-single-skill-and-progressive-architecture.md](adr/0007-logging-single-skill-and-progressive-architecture.md) |
 | ADR-0008 | 日志核心规范与适配器解耦及 Grafana + Loki + Alloy 非强制参考架构 | 已采纳（2026-12-21） | [0008-logging-layered-contracts-and-gla-reference-stack.md](adr/0008-logging-layered-contracts-and-gla-reference-stack.md) |
+| ADR-0009 | 软件与资产库分离、独立资产 ID 及四层数据存储架构 | 已采纳（2026-12-30） | [0009-library-separation-and-four-layer-storage.md](adr/0009-library-separation-and-four-layer-storage.md) |
+| ADR-0010 | 扩展受管来源、受管同名原子切换与显式外部接管安全协议 | 已采纳（2026-12-30） | [0010-expanded-managed-targets-and-safe-adoption.md](adr/0010-expanded-managed-targets-and-safe-adoption.md) |
+| ADR-0011 | Electron 桌面应用与 CLI 共享 Node.js 核心管理引擎架构 | 已采纳（2026-12-30） | [0011-shared-node-engine-for-electron-and-cli.md](adr/0011-shared-node-engine-for-electron-and-cli.md) |

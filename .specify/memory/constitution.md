@@ -1,91 +1,94 @@
-# agent-skills Constitution
+# agent-skills & Skill Studio Constitution
 
-`agent-skills` 是一个独立的个人 **Agent Skills 工程化仓库**，用于长期维护、验证、评估和分发可跨项目复用的全局通用 Skills，同时兼容 **OpenAI Codex**、**Anthropic Claude Code** 与 **Google Antigravity**，遵循 [Agent Skills 开放规范](https://agentskills.io)。
+本仓库承载本地优先的个人 Agent Skill 资产管理平台 **Skill Studio**（开源桌面应用 + CLI + 统一管理引擎）及其过渡期共存的跨项目通用 Skills，遵循 [Agent Skills 开放规范](https://agentskills.io)，统一兼容 **OpenAI Codex**、**Anthropic Claude Code** 与 **Google Antigravity**。
 
 ## Core Principles
 
-### I. 单一权威源码与清晰边界
+### I. 软件与资产分离、独立资产身份与四层数据归属
 
-每个对外发布的 Skill **必须（MUST）**只有一份权威源码，统一放在扁平目录 `skills/<name>/` 下。
+管理软件工程与用户个人 Skill 资产**必须（MUST）**保持清晰的职责与存储边界，杜绝多处拷贝漂移、来源混杂与跨层污染。
 
-- `skills/` **必须（MUST）**仅存放可交付、持续维护的通用 Skill 产品；类别、类型与状态通过 `SKILL.md` 的 `metadata` 表达，**严禁（MUST NOT）**引入分桶子目录破坏跨端插件与 `skills.sh` 自动发现。
-- 本仓库开发维护专用的工具型 Skill（如 `speckit-*`）**必须（MUST）**隔离在 `.agents/skills/`（Codex 与 Antigravity 共用）及 `.claude/skills/`（Claude Code）中，**严禁（MUST NOT）**混入 `skills/` 或软链到用户全局目录。
-- 业务项目专属 Skill **必须（MUST）**继续由各业务仓库自行维护；通用 Skill **严禁（MUST NOT）**包含任何具体业务项目的私有知识、品牌文案、内部地址或凭据。
-- **理由**：杜绝多处拷贝漂移、来源混杂与跨仓库污染。
+- **软件与资产物理分离**：Skill Studio 管理软件不得强绑定单一内置资产仓库；用户无需克隆软件源码即可创建或关联本地个人资产库。研发过渡期内，仓库内的 Skill Studio 软件工程目录与存量 `skills/<name>/` 通用产品资产**必须（MUST）**分目录物理隔离共存；在存量资产依据明确迁移清单与回滚方案无损迁出至独立个人资产库前，存量 `skills/<name>/` 继续保持扁平单一权威源码结构，**严禁（MUST NOT）**引入破坏自动发现的分桶子目录。
+- **独立资产身份与开发/稳定双态**：Skill Studio 管理的每个资产**必须（MUST）**拥有独立唯一的身份标识（不以 Skill 名称作为唯一身份），允许资产库内多个同名资产（不同来源、本地改编、开发态与稳定快照）并存，同时保证同一资产任一时刻仅有一个当前生效版本、同一物理宿主安装目录内同名唯一；自研与本地改编资产的开发源码与已发布稳定快照**必须（MUST）**拥有独立身份，编辑开发源码不得污染宿主已启用的稳定快照。
+- **四层数据归属与工具隔离**：(1) 自研源码、本地改编源码、组合工作流源码、收藏清单、来源声明与第三方精确版本记录归属**用户资产库**；(2) 第三方受管原版内容、稳定快照与历史版本材料归属**应用受管存储**；(3) 个人中文名称、分类、标签、备注与回顾操作记录归属**本地个人数据**（上游升级**严禁（MUST NOT）**覆盖个人知识数据）；(4) 实际安装启用状态以**现场文件系统与可核实宿主信息**为准，完整离线恢复内容封装于**无凭据独立备份包**。本仓库研发维护专用的工具型 Skill（如 `speckit-*`）**必须（MUST）**严格隔离在 `.agents/skills/` 与 `.claude/skills/` 中，**严禁（MUST NOT）**混入对外产品、应用受管资产库或软链到用户全局宿主目录。
+- **零私有业务知识**：对外分发的通用 Skill 与平台示例模板**严禁（MUST NOT）**包含具体业务项目的私有知识、品牌文案、内部地址、本机绝对路径或访问凭据。
+- **理由**：在支持多源同名收藏、安全快照与桌面化管理的同时，确保用户对个人资产拥有完整所有权与可迁移性。
 
-### II. 可移植、自包含、依赖解耦
+### II. 可移植自包含、依赖解耦与第三方原版只读边界
 
-每一个 Skill **必须（MUST）**能够独立安装、独立分发、独立升级，且脱离本仓库仍可正常使用。
+每一个对外发布或由平台导出的标准 Skill **必须（MUST）**能够脱离 Skill Studio 与本仓库独立安装、独立分发、独立运行。
 
-- `SKILL.md` 与其引用资源 **严禁（MUST NOT）**依赖本仓库的绝对路径、仓外相对路径或越出 Skill 目录的符号链接。
-- 管理仓库的开发工具链（TypeScript、Biome、Vitest、Changesets 等）与单个 Skill 的运行时依赖 **必须（MUST）**彻底解耦；`skills/<name>/package.json` **严禁（MUST NOT）**声明非空 `devDependencies` 或未内联的外部运行时 `dependencies`。
-- 交付到 `skills/<name>/scripts/`（及模板自带可执行目录）的脚本 **必须（MUST）**是兼容 Node.js `>= 22.13` 的自包含 ESM `.mjs`（仅使用 Node 内置模块，确有必要的小依赖须在构建期静态内联），**严禁（MUST NOT）**在运行时依赖管理仓 `node_modules` 或 `tsx`。
-- 模型行为评估用例 **必须（MUST）**放在仓库根 `evals/<skill-name>/`，保证 `skills/<name>/` 是纯净的运行时分发包。
-- **理由**：确保软链接、直接复制、`skills.json` 清单及 `npx skills add`（`skills.sh`）等分发方式行为完全一致。
+- **标准产物零锁定与依赖解耦**：自研、本地改编及平台可视化生成的标准 Skill（含组合工作流）中，`SKILL.md` 与引用资源**严禁（MUST NOT）**依赖管理软件私有运行时、本机绝对路径、仓外相对路径或越出包目录边界的符号链接。Skill Studio 桌面端、CLI 与仓库构建工具链依赖**必须（MUST）**与单个 Skill 运行时依赖彻底解耦；`skills/<name>/package.json` **严禁（MUST NOT）**声明非空 `devDependencies` 或未内联的外部运行时 `dependencies`，交付到 `scripts/` 的可执行脚本**必须（MUST）**是兼容 Node.js `>= 22.13` 的自包含 ESM `.mjs`（仅使用内置模块或构建期静态内联必要小依赖）。
+- **组合依赖声明与本机绑定分离**：组合工作流**必须（MUST）**将“可移植依赖声明”与“本机具体资产 ID 绑定”分离保存，最多支持两层组合型 Skill 嵌套且依赖关系**必须（MUST）**构成有向无环图（DAG）；存在多个候选资产时**必须（MUST）**由用户显式绑定，**严禁（MUST NOT）**静默猜测绑定、循环依赖或超两层嵌套。
+- **第三方原版只读与零脚本执行**：第三方受管原版与未接管外部资产在平台内**必须（MUST）**保持只读完整性（定制修改须派生独立身份的本地改编副本）；在来源扫描、收藏拉取、更新检查、版本升级与按锁/备份恢复全过程中，系统**必须（MUST）**拒绝路径穿越与越界软链，且**严禁（MUST NOT）**执行第三方下载内容中的任何可执行脚本。
+- **评估资产隔离**：模型行为评估用例**必须（MUST）**存放在独立于运行时技能包的 `evals/<skill-name>/` 目录中，保持分发包纯净。
+- **理由**：兼顾开放生态原版无损追踪与自研/组合产物跨分发渠道（软链接、直接复制、宿主清单与开源社区工具）的一致可移植性。
 
-### III. 规范兼容与三端一致
+### III. 规范兼容、三端一致与未核实能力诚实标注
 
-所有对外 Skill **必须（MUST）**以 `agentskills.io` 为最小公共契约，同时兼容 **OpenAI Codex**、**Anthropic Claude Code** 与 **Google Antigravity**，严禁将 Google Antigravity 与 Gemini CLI 混为一谈。
+管理平台宿主适配层与所有自研/导出标准 Skill **必须（MUST）**以 `agentskills.io` 为最小公共契约，同时兼容 **OpenAI Codex**、**Anthropic Claude Code** 与 **Google Antigravity**，**严禁（MUST NOT）**将 Google Antigravity 与 Gemini CLI 混为一谈。
 
-- `SKILL.md` Frontmatter **必须（MUST）**通过 Zod 严格校验（`name` 为 1–64 位小写字母、数字和短横线且与目录名一致；`description` 非空且不超过 1024 字符）。
-- 可移植 `SKILL.md` 正文 **严禁（MUST NOT）**硬编码单宿主专属路径变量或调用语法（如 `${CLAUDE_SKILL_DIR}`、`$skill-name`），应以相对本 Skill 目录的方式引用脚本与参考资料。
-- 仅在 **user-invoked** Skill 中同时声明 Frontmatter `disable-model-invocation: true` 与 `agents/openai.yaml` 的 `policy.allow_implicit_invocation: false`；两者**必须（MUST）**保持同步，并在 `SKILL.md` 正文保留清晰的人工确认护栏以兜底各宿主实现差异。
-- `SKILL.md` **必须（MUST）**遵循渐进式上下文加载原则，仅负责决策与流程编排；确定性检查、转换与文件操作**必须（MUST）**下沉到 `scripts/`，详细参考资料按需拆入 `references/`。
-- **理由**：避免提示词膨胀，确保 Skill 在三个 Agent 宿主中具有一致的发现、触发边界与执行语义。
+- **自研与导出包契约校验**：自研、改编及平台生成导出的 `SKILL.md` Frontmatter **必须（MUST）**通过严格结构校验（`name` 为 1–64 位小写字母、数字和短横线且与导出目录名一致；`description` 非空且不超过 1024 字符），正文**严禁（MUST NOT）**硬编码单宿主专属路径变量或调用语法（如 `${CLAUDE_SKILL_DIR}`、`$skill-name`）；对第三方受管原版仅校验基础入口存在性与目录边界安全性，不强套自研专属发版或单宿主语法禁令。
+- **显式触发护栏与渐进式上下文**：仅在 **user-invoked** 自研/导出 Skill 中同步声明 Frontmatter `disable-model-invocation: true` 与 `agents/openai.yaml` 的 `policy.allow_implicit_invocation: false`，并在 `SKILL.md` 正文保留清晰的人工确认护栏；自研 `SKILL.md` **必须（MUST）**遵循渐进式上下文加载原则，仅承载决策与流程编排（组合工作流须明确阶段输入输出、确认要求与停止条件），确定性操作下沉至 `scripts/`，详细参考资料拆入 `references/`。
+- **共享目录联动与未核实状态诚实标注**：多宿主管理**必须（MUST）**区分“已安装、已启用、宿主实际加载”状态；当多个宿主共享同一物理目录时，变更前**必须（MUST）**向用户显式展示联动受影响的其他宿主且底层仅执行一次写入；对于宿主实际加载优先级、真实调用统计、外部历史来源线索等缺乏可靠实证依据的信息，系统与文档**必须（MUST）**诚实标记为“未知”或提示前置限制，**严禁（MUST NOT）**基于猜测推断或宣称已支持。
+- **理由**：尊重各宿主真实机制差异，杜绝虚假状态承诺与提示词上下文膨胀。
 
-### IV. 无损生命周期与安全底线
+### IV. 无损生命周期、显式变更与受控接管安全底线
 
-本地安装、卸载、升级与诊断操作**必须（MUST）**以不破坏用户现有资产为最高前提。
+本地发现、启用、停用、更新、回退、导入、接管、诊断与恢复操作**必须（MUST）**以不破坏用户现有资产且每次变更影响清晰可逆为最高前提。
 
-- 安装机制**必须（MUST）**幂等、支持 `--dry-run`，通过 `lstat`、`readlink` 与 `realpath` 判定软链接归属（或对受管清单片段执行精准范围隔离）；遇到真实文件、真实目录或指向仓外路径的同名软链接时**必须（MUST）**拒绝覆盖并报错退出。
-- 卸载操作**必须（MUST）**仅移除确认归属本仓库 `skills/<name>` 的受管链接或受管清单条目，**严禁（MUST NOT）**递归删除用户目录或仓外目标。
-- 自动化测试**必须（MUST）**在临时隔离 `HOME` 与临时项目目录中执行，**严禁（MUST NOT）**修改开发者真实的 `~/.codex/skills/`、`~/.claude/skills/`、`~/.agents/skills/`、`~/.gemini/config/skills/` 或 `~/.gemini/config/skills.json`。
-- 代码、模板、配置、脚本与提交历史**严禁（MUST NOT）**包含明文密钥；调用外部命令**严禁（MUST NOT）**使用字符串拼接配合 `shell: true`，必须采用参数数组。
-- **理由**：个人全局 Skill 目录与配置清单常混有历史手动资产与其他仓库链接，任何一次破坏性操作都可能造成不可逆丢失。
+- **只读扫描与变更前预览**：资产扫描、来源发现与健康诊断**必须（MUST）**默认只读，发现既有 Skill 绝不代表自动获得修改权限；所有会产生文件系统或启用关系变更的操作**必须（MUST）**支持零副作用预览（`--dry-run` 或图形化变更计划预览），未经用户明确确认**严禁（MUST NOT）**替换当前生效版本、自动升级内容或自动触发 Git 提交与远端推送。
+- **合法受管来源与普通操作防覆盖**：受管启用关系的合法指向目标限定为经核实的**用户资产库受管资产**、**应用受管第三方原版存储**与**已发布稳定快照**。普通启用、停用、批量更新与单项回退操作**必须（MUST）**幂等并通过现场核验真实指向判定归属：遇到未接管的真实文件、实体目录、外部软链接或同名受管冲突时**必须（MUST）**拒绝静默覆盖并明确报告冲突；检测到本地修改时批量更新**必须（MUST）**自动暂停该项；单项失败或恢复材料损坏时**必须（MUST）**保留原有可用版本，严禁静默替换为未请求版本；停用/卸载操作**必须（MUST）**仅移除确认归属合法受管来源的启用关系，**严禁（MUST NOT）**递归删除用户目录或仓外目标；对仍被组合工作流引用的资产**必须（MUST）**阻止违规移除或停用。
+- **导入与显式接管（`Adopt`）准入红线**：系统**必须（MUST）**将“只读发现”“导入为独立副本（`Import`，保留原外部安装不变）”与“原地接管（`Adopt`）”严格区分。执行 `Adopt` **必须（MUST）**同时满足：(1) 预先展示完整迁移计划并获用户显式确认；(2) 检测到本地修改时默认转为本地改编资产保留；(3) 原外部管理关系经核实可安全解除且中途异常可完整恢复。对本仓开发工具技能（`speckit-*`）、宿主系统内置受保护资产、归属无法确认或无法安全解除原管理关系的外部资产，**严禁（MUST NOT）**执行接管。
+- **真实环境隔离与凭据命令安全**：全部自动化测试**必须（MUST）**在临时隔离 `HOME`、临时资产库与临时项目目录中执行，**严禁（MUST NOT）**读取污染或修改开发者真实的 `~/.codex/skills/`、`~/.claude/skills/`、`~/.agents/skills/`、`~/.gemini/config/skills/`、`~/.gemini/config/skills.json` 或真实应用受管数据目录。源码、模板、配置、提交历史与**导出的离线备份包**中**严禁（MUST NOT）**包含 GitHub Token 等明文密钥与认证凭据；调用外部进程**严禁（MUST NOT）**使用字符串拼接配合 `shell: true`，必须采用参数数组。
+- **理由**：个人开发环境混有大量历史手动资产与多工具链接，唯有用确定性归属核验、显式确认门禁与无凭据离线备份兜底，才能彻底杜绝不可逆资产损失与密钥泄漏。
 
-### V. 三层质量保障严禁混淆
+### V. 分层质量保障、外部行为验收边界与真实环境零污染
 
-Skill 的验证与验收**必须（MUST）**严格区分三类性质不同的检查，不得互相替代：
+平台软件与通用 Skill 的验证验收**必须（MUST）**严格区分四类不同性质的质量层级，并以用户可观察外部行为作为核心验收接缝，不得互相替代：
 
-1. **Tier 1 · 确定性静态校验与测试**：Frontmatter/Schema 校验、引用与可移植性检查、全文本敏感信息与绝对路径扫描、版本同步、Biome、`tsc --noEmit`、Vitest 单元与集成测试。每次 PR CI 必须阻断。
-2. **Tier 2 · 生成物验证**：对脚手架或代码生成类 Skill，必须在无本仓依赖的隔离目录执行生成 → 移除 Skill 引用 → 运行目标项目自身质量门禁。
-3. **Tier 3 · 模型行为评估**：基于 `evals/<skill-name>/` 的正例、负例与边界输入验证触发精度、渐进式加载与拒写行为。
+1. **Tier 1 · 确定性业务规则、静态校验与隔离测试**：资产身份、版本锁与快照状态机、依赖 DAG 与两层嵌套校验、冲突与接管保护、离线备份校验与恢复、桌面端与 CLI 跨入口一致性集成测试、Frontmatter/Schema 校验、敏感信息与绝对路径扫描、Biome、`tsc --noEmit` 与 Vitest 测试。每次 PR CI 必须阻断。
+2. **Tier 2 · 生成物与导出包独立验证**：对脚手架/代码生成类 Skill，以及 Skill Studio 可视化编排导出或备份恢复产出的标准 Skill，**必须（MUST）**在脱离本仓依赖与脱离 Skill Studio 运行时的隔离目录中验证其结构合法性与独立可用性。
+3. **Tier 3 · 模型行为与工作流交接评估**：基于 `evals/<skill-name>/` 的正例、负例与边界输入，验证 Skill 触发精度、渐进式加载、拒写护栏以及两层组合工作流的阶段确认与停止条件遵守情况。
+4. **真实宿主与桌面端到端验证**：在 Codex、Claude Code、Google Antigravity 真实宿主中核验发现、加载、重载与遮蔽优先级，并在桌面应用与 CLI 外部交互边界上验证用户可观察界面状态、文件系统实际结果与错误恢复反馈（测试**严禁（MUST NOT）**耦合私有内部函数、数据库表结构或临时样式类名）。
 
-- 任何阶段验收**严禁（MUST NOT）**将未执行的检查或零用例退出标为通过，**严禁（MUST NOT）**用 Tier 1 绿灯代替 Tier 2/3 结论，**严禁（MUST NOT）**将模拟环境测试结果冒充为真实 IDE 宿主实测通过。
-- **理由**：确保工程反馈确定可靠，同时如实反映生成物质量、跨宿主实测状态与模型真实行为。
+- 任何阶段验收**严禁（MUST NOT）**将未执行的检查或零用例退出标为通过，**严禁（MUST NOT）**用低层级绿灯冒充高层级或真实宿主实测结论。
+- **理由**：确保工程反馈确定可靠，同时诚实反映跨入口用户体验、导出产物可移植性与三端宿主真实兼容性。
 
-### VI. KISS、DRY、YAGNI 与规格一致性
+### VI. 本地优先、双入口统一引擎与克制演进
 
-仓库设计**必须（MUST）**保持克制，只引入解决当前真实问题的最小工具与抽象。
+产品与工程架构**必须（MUST）**坚持本地优先（Local-First）与最小必要复杂度（KISS / DRY / YAGNI）。
 
-- 不引入无必要的 Monorepo 编排工具（如 Turborepo）；仅使用轻量 `pnpm-workspace.yaml`（`packages: ["skills/*"]`）配合 Changesets 管理每 Skill 独立版本。
-- 变更公共契约、目录规范、CLI 行为或质量标准时，**必须（MUST）**先同步对应 `docs/`、`spec.md`、`plan.md` 与 `tasks.md`，保持单一事实来源。
-- 所有设计文档、规范、ADR 与开发说明默认使用中文。
+- **本地优先与无云无 AI 硬边界**：核心资产发现、收藏、启停、更新、快照、工作流编排、回顾、诊断与离线备份恢复**必须（MUST）**在不依赖云端账户、不依赖自建云同步服务、不强制绑定 Git 且首期不接入任何 AI 模型/Embedding 服务的前提下独立闭环运行。
+- **桌面与 CLI 共享单一核心引擎**：桌面应用与 CLI **必须（MUST）**复用同一套领域管理引擎，确保相同初始状态下的归属、冲突与依赖判断 100% 一致且跨入口变更互相同步，禁止在 UI 层与 CLI 层重复实现两套分叉的业务规则。
+- **克制选型与规格先行同步**：只引入解决当前里程碑真实问题的最小工具与抽象；变更领域契约、受管权限边界、目录规范、CLI/桌面外部行为或质量标准时，**必须（MUST）**先同步对应 `docs/`、配套 ADR、`spec.md`、`plan.md` 与 `tasks.md`。所有设计文档、规范、ADR 与开发说明默认使用中文。
+- **理由**：防止范围蔓延至云平台或重型 AI 基础设施，保障本地工具长期轻量、稳健、易维护。
 
 ## Architecture & Technology Stack Constraints
 
-- **运行时与模块规范**：Node.js `>= 22.13`，全仓 ESM（`"type": "module"`）。
-- **包管理与工作区**：`pnpm`（根 `package.json` 锁定 `packageManager`，`pnpm-workspace.yaml` 仅包含 `skills/*`），不引入 Turborepo。
-- **语言与严格性**：TypeScript 开启 `strict: true`、`noUncheckedIndexedAccess: true`、`isolatedModules: true`、`verbatimModuleSyntax: true`；外部输入与配置清单**必须（MUST）**通过 **Zod** 运行时校验。
-- **规范与测试工具**：格式化与 Lint 统一使用 **Biome**（不混用 ESLint/Prettier）；单元与隔离集成测试统一使用 **Vitest**（`passWithNoTests: false`）。
-- **版本与变更管理**：使用 **Changesets** 管理每个 Skill 的独立语义化版本；静态校验器须确保 `skills/<name>/package.json` 与 `SKILL.md` 的 `metadata.version` 一致。
-- **文档单一来源**：`AGENTS.md` 为三端 Agent 协作说明权威文件（Codex、Antigravity 原生读取；`CLAUDE.md` 为指向 `AGENTS.md` 的软链接）。
+- **运行时与模块规范**：核心管理引擎、CLI 与构建校验工具链基于 Node.js `>= 22.13`，全仓采用 ESM（`"type": "module"`）；桌面应用壳层与跨平台打包方案须在技术计划与配套 ADR 中明确锁定并满足本地优先与离线独立分发要求。
+- **包管理与工作区边界**：统一使用 `pnpm`（根 `package.json` 锁定 `packageManager`）；`pnpm-workspace.yaml` 可按模块职责纳管 Skill Studio 工程子包（如核心引擎、CLI、桌面端）及过渡期共存的 `skills/*` 独立技能包，保持轻量原生工作区编排，非经 ADR 论证不引入多余重型构建编排器。
+- **语言与运行时校验严格性**：TypeScript 开启 `strict: true`、`noUncheckedIndexedAccess: true`、`isolatedModules: true`、`verbatimModuleSyntax: true`；所有外部输入、来源清单、版本锁、工作流依赖声明、备份包清单与宿主配置**必须（MUST）**通过 **Zod** 运行时严格校验。
+- **代码规范与测试工具**：格式化与 Lint 统一使用 **Biome**（不混用 ESLint/Prettier）；确定性单元、跨入口集成与隔离文件系统生命周期测试统一使用 **Vitest**（`passWithNoTests: false`）；桌面端到端验收测试仅针对用户可观察状态与文件系统结果断言。
+- **版本管理双轨制**：过渡期存量 `skills/<name>/` 自研通用产品继续使用 **Changesets** 维护每 Skill 独立语义化版本并强制校验 `package.json` 与 `SKILL.md` 的 `metadata.version` 一致；Skill Studio 软件工程按应用/CLI 发布版本体系独立演进，且平台内受管资产通过独立资产 ID、上游版本锁与稳定快照追踪版本。
+- **协作指令单一来源**：`AGENTS.md` 为三端 Agent 协作说明权威文件（Codex、Google Antigravity 原生读取；`CLAUDE.md` 为指向 `AGENTS.md` 的软链接）。
 
 ## Development Workflow & Quality Gates
 
-- **Spec-First 流程**：按 `需求调研 → 设计文档 → speckit-specify → speckit-clarify → speckit-plan → speckit-tasks → speckit-analyze → speckit-implement → 验收` 推进。
-- **Spec Kit 隔离环境与三端共存**：固定 `specify-cli` 版本于 `tools/spec-kit/requirements.txt`，通过 `./specifyw` 调用 `.venv-speckit/`，保持 `codex` 与 `claude` 双集成（`--events false`），由 Google Antigravity 原生共享 `.agents/skills/speckit-*`，禁止强行 `--force` 并装破坏清单完整性；多 Feature 并行开发须显式传入 `SPECIFY_FEATURE_DIRECTORY` 与 `SPECIFY_FEATURE_NO_PERSIST=1`。
-- **提交与分支约定**：提交信息与 PR 标题遵循 Conventional Commits；本地 Git Hooks（`.githooks/` 或 `lefthook.yml`）执行密钥泄漏防护、文件卫生、格式检查、提交信息校验与禁止直推 `main`。
-- **必过验证**：仓库管理代码与校验器须通过 `pnpm verify`（`biome check` → `tsc --noEmit` → `vitest run` → `build` → `skills:validate`）。
+- **Spec-First 研发流水线**：严格按 `需求调研 → 设计文档/PRD → speckit-specify → speckit-clarify → speckit-plan → speckit-tasks → speckit-analyze → speckit-implement → 分层质量验收` 推进；涉及核心治理原则变更时须先行独立执行 `speckit-constitution` 并补齐配套 ADR。
+- **过渡期共存与存量无损迁出门禁**：在 Skill Studio 核心导入、接管与离线备份恢复能力通过隔离端到端验收并形成经用户确认的迁移清单与回滚方案前，**严禁（MUST NOT）**破坏存量 `skills/<name>/` 自研/改编资产的既有质量门禁与已生效外部受管链接。
+- **Spec Kit 隔离环境与三端共存**：固定 `specify-cli` 版本于 `tools/spec-kit/requirements.txt`，通过 `./specifyw` 调用 `.venv-speckit/`，保持 `codex` 与 `claude` 双集成（`--events false`），由 Google Antigravity 原生共享 `.agents/skills/speckit-*`，**严禁（MUST NOT）**执行 `integration install agy --force` 破坏清单校验和；多 Feature 并行开发须显式传入 `SPECIFY_FEATURE_DIRECTORY` 与 `SPECIFY_FEATURE_NO_PERSIST=1`。
+- **提交与分支约定**：提交信息与 PR 标题遵循 Conventional Commits；本地 Git Hooks 执行密钥泄漏防护、文件卫生、格式检查、提交信息校验与禁止直推 `main`；未经确认不得创建或推送远端仓库。
+- **必过验证门禁**：代码合入前须通过全仓质量验证链路（`pnpm verify`：`biome check` → `tsc --noEmit` → `vitest run` → `build` → `skills:validate`）及当前里程碑对应的桌面/CLI 隔离端到端验收。
 
 ## Governance
 
-- **最高效力**：本宪章高于仓库内其他口头约定；任何 `spec.md`、`plan.md`、`tasks.md` 与 PR 须核验其与本宪章的一致性。
-- **修订流程**：宪章变更须通过独立分支与 PR 提交，更新版本号、修订日期与影响范围说明；涉及核心原则放宽或删除时须升主版本（MAJOR）。
+- **最高效力**：本宪章高于仓库内其他口头约定与局部设计草稿；任何 `spec.md`、`plan.md`、`tasks.md`、ADR 与 PR 须核验其与本宪章的一致性。既有 ADR（如 `ADR-0001`～`ADR-0005`）中与本宪章 v2.0.0 扩展条款存在局部差异的历史约束，须在进入对应模块代码实施前通过新增 ADR 明确声明继承与替代关系（保留历史 ADR 原文不删除）。
+- **修订流程**：宪章变更须通过独立治理提交或独立 PR 完成，更新版本号、修订日期与同步影响说明；涉及核心原则放宽、删除或向后不兼容重定义时须升主版本（MAJOR）并说明既有资产保护方案。
 - **语义化版本规则**：
   - **MAJOR**：移除、放宽或向后不兼容地重定义核心原则或架构硬约束。
   - **MINOR**：新增核心原则、新增治理章节或实质性扩展约束。
   - **PATCH**：措辞澄清、排版修正或不影响语义的细节完善。
-- **配套文档**：详见 [总体架构](../../docs/architecture.md)、[多宿主兼容性矩阵](../../docs/host-compatibility.md)、[协作规范](../../docs/Contributing.md) 与 [Spec Kit 使用说明](../../tools/spec-kit/README.md)。
+- **配套文档**：详见 [Skill Studio PRD](../../docs/skill-studio/PRD.md)、[总体架构](../../docs/architecture.md)、[多宿主兼容性矩阵](../../docs/host-compatibility.md)、[协作规范](../../docs/Contributing.md) 与 [Spec Kit 使用说明](../../tools/spec-kit/README.md)。
 
-**Version**: 1.1.0 | **Ratified**: 2026-12-19 | **Last Amended**: 2026-12-21
+**Version**: 2.0.0 | **Ratified**: 2026-12-19 | **Last Amended**: 2026-12-30
