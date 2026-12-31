@@ -8,6 +8,7 @@ import {
   executeCollect,
   initLibrary,
 } from "@skill-studio/engine";
+import { selectStudioOption } from "../helpers/studio-e2e-select.js";
 import { createStudioSandbox, type StudioSandbox } from "../helpers/studio-sandbox.js";
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
@@ -73,7 +74,7 @@ test.describe("Skill Studio Desktop E2E-06: Two-Layer Visual Workflows, Binding,
 
       // 1. Create Layer-1 visual composite workflow `review-doc-flow`
       await win.getByLabel("新工作流名称").fill("review-doc-flow");
-      await win.getByLabel("工作流创作模式").selectOption("visual");
+      await selectStudioOption(win, "工作流创作模式", "visual");
       await win
         .getByLabel("新工作流描述")
         .fill("First-layer visual workflow orchestrating code review and documentation sync.");
@@ -91,11 +92,11 @@ test.describe("Skill Studio Desktop E2E-06: Two-Layer Visual Workflows, Binding,
 
       // Configure stage-1 & add stage-2, then reorder stage-2 above stage-1
       await win.getByLabel("阶段标题 stage-1").fill("Sync Technical Docs");
-      await win.getByLabel("阶段关联槽位 stage-1").selectOption("docs");
+      await selectStudioOption(win, "阶段关联槽位 stage-1", "docs");
 
       await win.getByRole("button", { name: "+ 添加工作流阶段" }).click();
       await win.getByLabel("阶段标题 stage-2").fill("Audit Code Changes");
-      await win.getByLabel("阶段关联槽位 stage-2").selectOption("review");
+      await selectStudioOption(win, "阶段关联槽位 stage-2", "review");
       await win.getByLabel("停止条件 stage-2").fill("Stop immediately if blocking defects exist.");
 
       // Drag/move stage-2 to Stage #1 position
@@ -116,14 +117,14 @@ test.describe("Skill Studio Desktop E2E-06: Two-Layer Visual Workflows, Binding,
       await expect(previewRegion).toContainText("### Stage 2: Sync Technical Docs");
 
       // 2. Explicitly bind ambiguous slot `review` to `reviewerAId`
-      await win.getByLabel("绑定候选资产 review").selectOption(reviewerAId);
+      await selectStudioOption(win, "绑定候选资产 review", reviewerAId);
       await win.getByRole("button", { name: "显式绑定槽位 review" }).click();
       await expect(win.getByText("通过（无环路 · 绑定完整）")).toBeVisible();
       await expect(win.getByText("1 / 2 层")).toBeVisible();
 
       // 3. Create Layer-2 visual workflow `release-master-flow` referencing `review-doc-flow` + shared `doc-helper`
       await win.getByLabel("新工作流名称").fill("release-master-flow");
-      await win.getByLabel("工作流创作模式").selectOption("visual");
+      await selectStudioOption(win, "工作流创作模式", "visual");
       await win
         .getByLabel("新工作流描述")
         .fill("Second-layer release workflow reusing review-doc-flow and shared doc-helper.");
@@ -137,7 +138,7 @@ test.describe("Skill Studio Desktop E2E-06: Two-Layer Visual Workflows, Binding,
       await win.getByLabel("期望依赖 Skill 名称").fill("doc-helper");
       await win.getByRole("button", { name: "+ 添加依赖槽位" }).click();
 
-      await win.getByLabel("阶段关联槽位 stage-1").selectOption("gate");
+      await selectStudioOption(win, "阶段关联槽位 stage-1", "gate");
       await win.getByRole("button", { name: "保存并编译工作流" }).click();
       await expect(win.getByText("2 / 2 层")).toBeVisible();
       await expect(win.getByText("通过（无环路 · 绑定完整）")).toBeVisible();
@@ -156,19 +157,14 @@ test.describe("Skill Studio Desktop E2E-06: Two-Layer Visual Workflows, Binding,
       await expect(win.getByRole("alert")).toContainText("超过最大允许的 2 层上限");
 
       // 5. Switch back to `release-master-flow` -> navigate to AgentsView and execute whole-set deduplicated enablement!
-      const wfSelect = win.getByLabel("选择当前组合工作流");
-      const releaseOptionValue = await wfSelect
-        .locator("option", { hasText: "release-master-flow" })
-        .getAttribute("value");
-      if (!releaseOptionValue) {
-        throw new Error("Expected release-master-flow option value");
-      }
-      await wfSelect.selectOption(releaseOptionValue);
+      await selectStudioOption(win, "选择当前组合工作流", {
+        labelContains: "release-master-flow",
+      });
 
-      await win.getByRole("button", { name: "前往宿主管理整套去重启用" }).click();
+      await win.getByRole("button", { name: "前往应用工具整套去重启用" }).click();
       await win.getByRole("button", { name: "预览并启用..." }).click();
 
-      const planDialog = win.getByRole("dialog", { name: "宿主启停变更确认" });
+      const planDialog = win.getByRole("dialog", { name: "AI 工具启停变更确认" });
       await expect(planDialog).toContainText("涉及目录变更：4 处");
       await planDialog.getByRole("button", { name: "确认开启" }).click();
       await expect(win.getByText(/已完成启用：release-master-flow/)).toBeVisible();
@@ -204,17 +200,12 @@ test.describe("Skill Studio Desktop E2E-06: Two-Layer Visual Workflows, Binding,
       fs.writeFileSync(wf1SkillMdPath, handEditedMd, "utf8");
 
       await win.getByTestId("nav-workflows").click();
-      const reviewFlowOptionVal = await win
-        .getByLabel("选择当前组合工作流")
-        .locator("option", { hasText: "review-doc-flow" })
-        .getAttribute("value");
-      if (!reviewFlowOptionVal) {
-        throw new Error("Expected review-doc-flow option value");
-      }
-      await win.getByLabel("选择当前组合工作流").selectOption(reviewFlowOptionVal);
+      await selectStudioOption(win, "选择当前组合工作流", {
+        labelContains: "review-doc-flow",
+      });
 
       // Check direct/indirect impact explorer in WorkflowsView as well
-      await win.getByLabel("选择资产查看工作流影响树").selectOption(reviewerAId);
+      await selectStudioOption(win, "选择资产查看工作流影响树", reviewerAId);
       await expect(win.getByRole("region", { name: "底层资产工作流影响树" })).toContainText(
         "review-doc-flow",
       );

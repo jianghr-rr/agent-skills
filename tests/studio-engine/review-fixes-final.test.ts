@@ -116,10 +116,11 @@ describe("Final OCR delegation review fixes (#1-#6)", () => {
       expect(dashDashIdx).toBeGreaterThan(0);
       expect(captured.args[dashDashIdx + 1]).toBe("https://github.com/octocat/Hello-World");
 
-      // Token MUST be passed scoped to https://github.com/ via GIT_CONFIG_* env vars
+      // Token MUST be passed scoped to https://github.com/ via GIT_CONFIG_* env vars using GitHub Git HTTP Basic auth
+      const expectedBasic = Buffer.from(`x-access-token:${secretPat}`, "utf8").toString("base64");
       expect(captured.gitConfigCount).toBe("1");
       expect(captured.gitConfigKey0).toBe("http.https://github.com/.extraHeader");
-      expect(captured.gitConfigValue0).toBe(`Authorization: Bearer ${secretPat}`);
+      expect(captured.gitConfigValue0).toBe(`Authorization: Basic ${expectedBasic}`);
     } finally {
       ghCtx.close();
     }

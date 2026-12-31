@@ -3,14 +3,17 @@ import {
   clearKeychainGitHubToken,
   executeCollect,
   executeEnablement,
+  executeProjectSpecKitSetup,
   getGitHubAuthStatus,
   getHostEnablementMatrix,
+  inspectProjectSpecKit,
   inspectSourceLocator,
   listRegisteredProjects,
   listSourceDiscoveries,
   listSources,
   planCollect,
   planEnablement,
+  planProjectSpecKitSetup,
   refreshSourceDiscoveries,
   registerProject,
   saveKeychainGitHubToken,
@@ -24,10 +27,14 @@ import {
   IpcCollectPlanRequestSchema,
   IpcEnablementExecuteRequestSchema,
   IpcEnablementPlanRequestSchema,
+  IpcProjectExecuteSpecKitSetupRequestSchema,
+  IpcProjectInspectSpecKitRequestSchema,
+  IpcProjectPlanSpecKitSetupRequestSchema,
   IpcProjectRegisterRequestSchema,
   IpcProjectUnregisterRequestSchema,
   IpcSourceAddRequestSchema,
   IpcSourceInspectLocatorRequestSchema,
+  IpcSourceListDiscoveriesRequestSchema,
   IpcSourceRefreshRequestSchema,
   IpcSourceSetFollowedRequestSchema,
 } from "@skill-studio/shared";
@@ -55,9 +62,17 @@ export function registerUs2SourceEnableHandlers(router: StudioIpcRouter): void {
     },
   );
 
-  router.register("source:listDiscoveries", EmptyPayloadSchema, (ctx) => {
-    return listSourceDiscoveries(ctx);
-  });
+  router.register(
+    "source:listDiscoveries",
+    IpcSourceListDiscoveriesRequestSchema,
+    (ctx, payload) => {
+      return listSourceDiscoveries(ctx, {
+        ...(payload?.includeCollected !== undefined
+          ? { includeCollected: payload.includeCollected }
+          : {}),
+      });
+    },
+  );
 
   router.register("auth:getGitHubStatus", EmptyPayloadSchema, async (ctx) => {
     return await getGitHubAuthStatus(ctx);
@@ -134,6 +149,37 @@ export function registerUs2SourceEnableHandlers(router: StudioIpcRouter): void {
   router.register("project:unregister", IpcProjectUnregisterRequestSchema, (ctx, payload) => {
     return unregisterProject(ctx, payload.idOrDir);
   });
+
+  router.register(
+    "project:inspectSpecKit",
+    IpcProjectInspectSpecKitRequestSchema,
+    (ctx, payload) => {
+      return inspectProjectSpecKit(ctx, { projectDir: payload.projectDir });
+    },
+  );
+
+  router.register(
+    "project:planSpecKitSetup",
+    IpcProjectPlanSpecKitSetupRequestSchema,
+    (ctx, payload) => {
+      return planProjectSpecKitSetup(ctx, {
+        projectDir: payload.projectDir,
+        includeClaude: payload.includeClaude,
+      });
+    },
+  );
+
+  router.register(
+    "project:executeSpecKitSetup",
+    IpcProjectExecuteSpecKitSetupRequestSchema,
+    async (ctx, payload) => {
+      return await executeProjectSpecKitSetup(ctx, {
+        projectDir: payload.projectDir,
+        includeClaude: payload.includeClaude,
+        planDigest: payload.planDigest,
+      });
+    },
+  );
 
   router.register("enablement:plan", IpcEnablementPlanRequestSchema, (ctx, payload) => {
     return planEnablement(ctx, {

@@ -23,7 +23,9 @@ export type StudioIconName =
   | "layers"
   | "shield"
   | "archive"
-  | "trash";
+  | "trash"
+  | "chevron-down"
+  | "check";
 
 export interface StudioIconProps {
   readonly name: StudioIconName;
@@ -204,6 +206,10 @@ function renderIconPaths(name: StudioIconName): ReactElement {
           <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
         </>
       );
+    case "chevron-down":
+      return <polyline points="6 9 12 15 18 9" />;
+    case "check":
+      return <polyline points="20 6 9 17 4 12" />;
   }
 }
 

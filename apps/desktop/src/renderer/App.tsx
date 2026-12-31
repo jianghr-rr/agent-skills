@@ -1,8 +1,9 @@
 import type { AssetId, RegisteredLibrary } from "@skill-studio/shared";
-import { lazy, type ReactElement, Suspense, useCallback, useEffect, useState } from "react";
+import { lazy, type ReactElement, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import "../preload/bridge";
 import { GitStatusBarBadge } from "./components/GitSyncPanel";
 import { StudioIcon, type StudioIconName } from "./components/StudioIcons";
+import { StudioSelect } from "./components/ui";
 import { type StudioThemePreference, useStudioTheme } from "./theme/useStudioTheme";
 import { OverviewView } from "./views/OverviewView";
 
@@ -81,11 +82,12 @@ export const STUDIO_NAV_ITEMS: readonly NavItem[] = STUDIO_NAV_GROUPS.flatMap((g
 const THEME_OPTIONS: ReadonlyArray<{
   readonly id: StudioThemePreference;
   readonly label: string;
+  readonly tooltip: string;
   readonly icon: StudioIconName;
 }> = [
-  { id: "dark", label: "深色", icon: "moon" },
-  { id: "light", label: "浅色", icon: "sun" },
-  { id: "system", label: "系统", icon: "monitor" },
+  { id: "dark", label: "深色", tooltip: "深色外观", icon: "moon" },
+  { id: "light", label: "浅色", tooltip: "浅色外观", icon: "sun" },
+  { id: "system", label: "系统", tooltip: "跟随系统外观", icon: "monitor" },
 ];
 
 function detectMacPlatform(): boolean {
@@ -102,28 +104,69 @@ export function App(): ReactElement {
   const [activeLibrary, setActiveLibrary] = useState<RegisteredLibrary | null>(null);
   const [focusedAssetId, setFocusedAssetId] = useState<AssetId | null>(null);
   const [topErrorMessage, setTopErrorMessage] = useState<string | null>(null);
+  const [refreshState, setRefreshState] = useState<"idle" | "refreshing" | "refreshed">("idle");
+  const refreshTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const isMac = detectMacPlatform();
 
-  const refreshLibraries = useCallback(async () => {
+  const fetchLibraries = useCallback(async (): Promise<boolean> => {
     const [listResp, activeResp] = await Promise.all([
       window.skillStudio.invoke<RegisteredLibrary[]>("library:list"),
       window.skillStudio.invoke<RegisteredLibrary | null>("library:getActive"),
     ]);
+    let ok = true;
     if (!listResp.ok) {
+      ok = false;
       setTopErrorMessage(listResp.error?.message ?? "读取技能库列表失败");
     } else if (listResp.data) {
       setLibraries(listResp.data);
     }
     if (!activeResp.ok) {
+      ok = false;
       setTopErrorMessage(activeResp.error?.message ?? "读取当前技能库失败");
     } else {
       setActiveLibrary(activeResp.data ?? null);
     }
+    return ok;
   }, []);
+
+  const refreshLibraries = useCallback(async (): Promise<void> => {
+    await fetchLibraries();
+  }, [fetchLibraries]);
 
   useEffect(() => {
     void refreshLibraries();
+    return () => {
+      if (refreshTimerRef.current) {
+        clearTimeout(refreshTimerRef.current);
+      }
+    };
   }, [refreshLibraries]);
+
+  async function handleTopbarRefresh(): Promise<void> {
+    if (refreshState === "refreshing") {
+      return;
+    }
+    if (refreshTimerRef.current) {
+      clearTimeout(refreshTimerRef.current);
+      refreshTimerRef.current = null;
+    }
+    setTopErrorMessage(null);
+    setRefreshState("refreshing");
+    try {
+      const ok = await fetchLibraries();
+      if (ok) {
+        setRefreshState("refreshed");
+        refreshTimerRef.current = setTimeout(() => {
+          setRefreshState("idle");
+          refreshTimerRef.current = null;
+        }, 1500);
+      } else {
+        setRefreshState("idle");
+      }
+    } catch {
+      setRefreshState("idle");
+    }
+  }
 
   async function handleSwitchLibrary(libraryId: string): Promise<void> {
     setTopErrorMessage(null);
@@ -160,6 +203,7 @@ export function App(): ReactElement {
           activeLibrary={activeLibrary}
           onLibraryChanged={refreshLibraries}
           onOpenAssetInLibrary={handleOpenAssetInLibrary}
+          onNavigate={setActiveNav}
         />
       );
     }
@@ -180,6 +224,7 @@ export function App(): ReactElement {
           activeLibrary={activeLibrary}
           onDataMutated={refreshLibraries}
           onNavigateToAgents={handleNavigateToAgents}
+          onNavigateToLibrary={() => setActiveNav("library")}
         />
       );
     }
@@ -209,6 +254,7 @@ export function App(): ReactElement {
           activeLibrary={activeLibrary}
           initialFocusedAssetId={focusedAssetId}
           onDataMutated={refreshLibraries}
+          onNavigate={(target) => setActiveNav(target)}
         />
       );
     }
@@ -283,65 +329,88 @@ export function App(): ReactElement {
 
           <div className="ag-topbar__controls ag-no-drag">
             {libraries.length > 0 ? (
-              <label className="ag-topbar__lib-picker">
-                <span>当前技能库:</span>
-                <select
-                  aria-label="切换当前活动资产库"
-                  value={activeLibrary?.libraryId ?? ""}
-                  onChange={(e) => {
-                    if (e.target.value) {
-                      void handleSwitchLibrary(e.target.value);
+              <div className="ag-topbar__context-group">
+                <div className="ag-topbar__lib-picker">
+                  <StudioIcon name="library" size={13} />
+                  <StudioSelect
+                    aria-label="切换当前活动资产库"
+                    variant="topbar"
+                    title={
+                      activeLibrary
+                        ? `当前技能库：${activeLibrary.displayName}（${activeLibrary.rootPath}）`
+                        : "切换当前技能库"
                     }
-                  }}
-                  className="ag-select"
-                >
-                  {libraries.map((lib) => (
-                    <option key={lib.libraryId} value={lib.libraryId}>
-                      {lib.displayName} ({lib.isGitRepo ? "Git 同步" : "本地文件夹"})
-                    </option>
-                  ))}
-                </select>
-              </label>
+                    value={activeLibrary?.libraryId ?? ""}
+                    onValueChange={(nextId) => {
+                      if (nextId) {
+                        void handleSwitchLibrary(nextId);
+                      }
+                    }}
+                    options={libraries.map((lib) => ({
+                      value: lib.libraryId,
+                      label: lib.displayName,
+                    }))}
+                  />
+                </div>
+
+                <GitStatusBarBadge
+                  activeLibrary={activeLibrary}
+                  onOpenGitSettings={() => setActiveNav("settings")}
+                />
+              </div>
             ) : (
-              <span className="ag-muted">尚未打开技能库</span>
+              <span className="ag-topbar__empty-pill">尚未打开技能库</span>
             )}
 
-            <GitStatusBarBadge
-              activeLibrary={activeLibrary}
-              onOpenGitSettings={() => setActiveNav("settings")}
-            />
+            <span className="ag-topbar__divider" aria-hidden="true" />
 
-            <fieldset
-              data-testid="theme-switcher"
-              aria-label="切换外观主题"
-              className="ag-theme-switcher"
-            >
-              {THEME_OPTIONS.map((opt) => {
-                const active = themePreference === opt.id;
-                return (
-                  <button
-                    key={opt.id}
-                    type="button"
-                    data-testid={`theme-option-${opt.id}`}
-                    aria-pressed={active}
-                    onClick={() => setThemePreference(opt.id)}
-                    className={`ag-theme-switcher__btn${active ? " ag-theme-switcher__btn--active" : ""}`}
-                  >
-                    <StudioIcon name={opt.icon} size={13} />
-                    <span>{opt.label}</span>
-                  </button>
-                );
-              })}
-            </fieldset>
+            <div className="ag-topbar__utility-group">
+              <fieldset
+                data-testid="theme-switcher"
+                aria-label="切换外观主题"
+                className="ag-theme-switcher"
+              >
+                {THEME_OPTIONS.map((opt) => {
+                  const active = themePreference === opt.id;
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      data-testid={`theme-option-${opt.id}`}
+                      aria-pressed={active}
+                      title={opt.tooltip}
+                      onClick={() => setThemePreference(opt.id)}
+                      className={`ag-theme-switcher__btn${active ? " ag-theme-switcher__btn--active" : ""}`}
+                    >
+                      <StudioIcon name={opt.icon} size={13} />
+                      <span>{opt.label}</span>
+                    </button>
+                  );
+                })}
+              </fieldset>
 
-            <button
-              type="button"
-              onClick={() => void refreshLibraries()}
-              className="ag-btn ag-btn--sm"
-            >
-              <StudioIcon name="refresh" size={13} />
-              <span>刷新状态</span>
-            </button>
+              <button
+                type="button"
+                aria-label="刷新状态"
+                title="重新读取技能库列表与当前状态"
+                disabled={refreshState === "refreshing"}
+                onClick={() => void handleTopbarRefresh()}
+                className={`ag-topbar__refresh-btn${refreshState === "refreshed" ? " ag-topbar__refresh-btn--done" : ""}`}
+              >
+                <StudioIcon
+                  name="refresh"
+                  size={13}
+                  className={refreshState === "refreshing" ? "ag-icon--spin" : undefined}
+                />
+                <span>
+                  {refreshState === "refreshing"
+                    ? "刷新中..."
+                    : refreshState === "refreshed"
+                      ? "已刷新"
+                      : "刷新状态"}
+                </span>
+              </button>
+            </div>
           </div>
         </header>
 

@@ -14,6 +14,7 @@ import { SkillEditorPanel } from "../components/SkillEditorPanel";
 import { SkillOverviewCard } from "../components/SkillOverviewCard";
 import { type SemanticBadgeTone, StatusBadge, StudioIcon } from "../components/StudioIcons";
 import { TechnicalDetailsDisclosure } from "../components/TechnicalDetailsDisclosure";
+import { StudioSelect } from "../components/ui";
 import type { EnrichedAssetViewItem } from "./OverviewView";
 
 type LibraryFilterTab =
@@ -402,16 +403,28 @@ export function LibraryView(props: LibraryViewProps): ReactElement {
                 className="ag-input ag-mono"
                 style={{ width: 205 }}
               />
-              <select
+              <StudioSelect<NativeTemplateId>
                 aria-label="选择新建模板"
                 value={newSkillTemplate}
-                onChange={(e) => setNewSkillTemplate(e.target.value as NativeTemplateId)}
-                className="ag-select"
-              >
-                <option value="guidance">模板：纯说明指导型</option>
-                <option value="scaffold">模板：项目模板与资料型</option>
-                <option value="automation">模板：带自动化脚本型</option>
-              </select>
+                onValueChange={setNewSkillTemplate}
+                options={[
+                  {
+                    value: "guidance",
+                    label: "模板：纯说明指导型",
+                    description: "仅含 SKILL.md 流程与规范，适合轻量规则、写作或评审指引",
+                  },
+                  {
+                    value: "scaffold",
+                    label: "模板：项目模板与资料型",
+                    description: "附带参考资料与模板资产目录，适合脚手架与文档规范沉淀",
+                  },
+                  {
+                    value: "automation",
+                    label: "模板：带自动化脚本型",
+                    description: "附带自包含 Node ESM 脚本骨架，适合确定性检查与批处理",
+                  },
+                ]}
+              />
               <input
                 aria-label="新资产描述"
                 placeholder="一句话描述什么时候用到它（可选）"
@@ -597,7 +610,7 @@ export function LibraryView(props: LibraryViewProps): ReactElement {
                       >
                         调用记录：
                         {selectedDetail.reviewRecord.verifiedInvocationState === "unknown"
-                          ? "未知（无宿主实证）"
+                          ? "未知（暂无工具运行记录）"
                           : `已核实 (${selectedDetail.reviewRecord.lastVerifiedInvokedAt ?? ""})`}
                       </StatusBadge>
                     </div>

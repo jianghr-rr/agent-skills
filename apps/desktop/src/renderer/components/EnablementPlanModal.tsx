@@ -85,7 +85,7 @@ export function EnablementPlanModal(props: EnablementPlanModalProps): ReactEleme
     <div
       role="dialog"
       aria-modal="true"
-      aria-label="宿主启停变更确认"
+      aria-label="AI 工具启停变更确认"
       className="ag-modal-backdrop"
     >
       <div className="ag-modal ag-modal--lg">
@@ -167,7 +167,7 @@ export function EnablementPlanModal(props: EnablementPlanModalProps): ReactEleme
                 {item.existingOwnership && item.blocked && !item.canSwitchWithConfirmation ? (
                   <div style={{ fontSize: 12.5 }}>
                     <strong>无法开启原因（{OWNERSHIP_LABELS[item.existingOwnership]}）：</strong>
-                    {item.conflictMessage ?? "目标位置已有未纳管的原文件，为保护数据不会覆盖"}
+                    {item.conflictMessage ?? "目标位置已有未接入管理的原文件，为保护数据不会覆盖"}
                   </div>
                 ) : item.conflictMessage ? (
                   <div style={{ fontSize: 12.5 }}>{item.conflictMessage}</div>

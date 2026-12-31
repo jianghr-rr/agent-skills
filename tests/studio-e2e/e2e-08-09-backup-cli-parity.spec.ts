@@ -15,6 +15,7 @@ import {
   publishStableSnapshot,
   updatePersonalMetadata,
 } from "@skill-studio/engine";
+import { selectStudioOption } from "../helpers/studio-e2e-select.js";
 import { createStudioSandbox, type StudioSandbox } from "../helpers/studio-sandbox.js";
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
@@ -124,7 +125,7 @@ test.describe("Skill Studio Desktop E2E-08 & E2E-09 (Isolated Sandbox)", () => {
       await expect(win.getByRole("region", { name: "2. 失效外部链接" })).toContainText(
         "dangling-ext",
       );
-      await expect(win.getByRole("region", { name: "5. 已知宿主优先级同名遮蔽" })).toContainText(
+      await expect(win.getByRole("region", { name: "5. AI 工具优先级同名遮蔽" })).toContainText(
         "shadow-skill",
       );
       // Confirm Doctor left broken external link untouched
@@ -178,11 +179,13 @@ test.describe("Skill Studio Desktop E2E-08 & E2E-09 (Isolated Sandbox)", () => {
         const confirmPanel = win.getByRole("region", { name: "离线恢复确认面板" });
         await expect(confirmPanel).toContainText("SHA-256 完整性校验通过");
         await expect(confirmPanel).toContainText("arch-playbook@codex(global)");
-        await expect(confirmPanel.getByLabel("确认在新设备重建原宿主启用软链接")).not.toBeChecked();
+        await expect(
+          confirmPanel.getByLabel("确认在新设备重建原 AI 工具启用软链接"),
+        ).not.toBeChecked();
 
         await confirmPanel.getByRole("button", { name: "确认执行离线恢复" }).click();
         await expect(
-          win.getByText(/已完成离线恢复：共恢复 2 项资产，重建宿主链接 0 条/),
+          win.getByText(/已完成离线恢复：共恢复 2 项资产，重建工具链接 0 条/),
         ).toBeVisible();
 
         // Host directories remain 100% untouched before host reconfirmation
@@ -280,9 +283,9 @@ test.describe("Skill Studio Desktop E2E-08 & E2E-09 (Isolated Sandbox)", () => {
       await expect(win.getByText("个人知识已保存")).toBeVisible();
 
       await win.getByTestId("nav-agents").click();
-      await win.getByLabel("选择目标受管资产").selectOption(assetId);
+      await selectStudioOption(win, "选择目标受管资产", assetId);
       await win.getByRole("button", { name: "预览并停用..." }).click();
-      const planDialog = win.getByRole("dialog", { name: "宿主启停变更确认" });
+      const planDialog = win.getByRole("dialog", { name: "AI 工具启停变更确认" });
       await planDialog.getByRole("button", { name: "确认关闭" }).click();
       await expect(win.getByText(/已完成停用：cross-sync-skill/)).toBeVisible();
 

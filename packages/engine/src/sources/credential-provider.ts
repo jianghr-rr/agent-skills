@@ -65,6 +65,8 @@ export function redactSensitiveTokens(
   for (const tok of knownTokens) {
     if (tok && tok.length > 0) {
       sanitized = sanitized.split(tok).join("[REDACTED_TOKEN]");
+      const basicEncoded = Buffer.from(`x-access-token:${tok}`, "utf8").toString("base64");
+      sanitized = sanitized.split(basicEncoded).join("[REDACTED_BASIC_TOKEN]");
     }
   }
   sanitized = sanitized.replace(/https?:\/\/[^/@\s]+@/gi, "https://[REDACTED]@");
@@ -74,6 +76,7 @@ export function redactSensitiveTokens(
   );
   sanitized = sanitized.replace(/\bgithub_pat_[A-Za-z0-9_]{20,255}\b/g, "[REDACTED_GH_PAT]");
   sanitized = sanitized.replace(/Bearer\s+[A-Za-z0-9._~+/-]+=*/gi, "Bearer [REDACTED]");
+  sanitized = sanitized.replace(/Basic\s+[A-Za-z0-9+/]+=*/gi, "Basic [REDACTED]");
   return sanitized;
 }
 

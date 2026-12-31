@@ -9,6 +9,7 @@ export * from "./diagnostics/doctor-service.js";
 export * from "./diagnostics/skill-audit-service.js";
 export * from "./external/cutover-plan-service.js";
 export * from "./external/import-adopt-service.js";
+export * from "./external/project-speckit-service.js";
 export * from "./external/provenance-analyzer.js";
 export * from "./git/git-helper-service.js";
 export * from "./hosts/host-registry.js";

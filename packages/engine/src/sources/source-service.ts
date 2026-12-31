@@ -174,8 +174,9 @@ export function buildHardenedGitCloneConfig(input: {
   if (input.sourceType === "github" && input.token) {
     const parsedCount = Number.parseInt(env.GIT_CONFIG_COUNT ?? "0", 10);
     const idx = Number.isInteger(parsedCount) && parsedCount >= 0 ? parsedCount : 0;
+    const basicToken = Buffer.from(`x-access-token:${input.token}`, "utf8").toString("base64");
     env[`GIT_CONFIG_KEY_${idx}`] = "http.https://github.com/.extraHeader";
-    env[`GIT_CONFIG_VALUE_${idx}`] = `Authorization: Bearer ${input.token}`;
+    env[`GIT_CONFIG_VALUE_${idx}`] = `Authorization: Basic ${basicToken}`;
     env.GIT_CONFIG_COUNT = String(idx + 1);
   }
 
@@ -288,6 +289,38 @@ export function parseSourceLocator(
 
   // 3. Local filesystem directory path
   const resolvedLocal = options.cwd ? path.resolve(options.cwd, trimmed) : path.resolve(trimmed);
+
+  // When a branch/tag ref is specified on a subdirectory inside a local Git repo
+  // (even if that subdirectory only exists on the target branch), auto-resolve to
+  // `{ locator: gitRoot, defaultRef, rootSubPath }` so git clone checks out the repo root
+  // and scans only the requested subdirectory.
+  if (explicitDefaultRef) {
+    let cursor = resolvedLocal;
+    while (true) {
+      if (fs.existsSync(path.join(cursor, ".git"))) {
+        const normGitRoot = normalizeRealPath(cursor);
+        const relToGitRoot = path.relative(cursor, resolvedLocal).replace(/\\/g, "/");
+        if (relToGitRoot && relToGitRoot !== "." && !relToGitRoot.startsWith("..")) {
+          const combinedSubPath = normalizedRootSubPath
+            ? assertSafeRelativePath(`${relToGitRoot}/${normalizedRootSubPath}`)
+            : assertSafeRelativePath(relToGitRoot);
+          return {
+            type: "local",
+            locator: normGitRoot,
+            defaultRef: explicitDefaultRef,
+            rootSubPath: combinedSubPath,
+          };
+        }
+        break;
+      }
+      const parent = path.dirname(cursor);
+      if (parent === cursor) {
+        break;
+      }
+      cursor = parent;
+    }
+  }
+
   const stat = fs.statSync(resolvedLocal, { throwIfNoEntry: false });
   if (!stat) {
     throw new StudioError("NOT_FOUND", `本地来源目录不存在: "${resolvedLocal}"`);
@@ -557,10 +590,38 @@ export async function withMaterializedSource<T>(
       ...(parsed.defaultRef ? { branchRef: parsed.defaultRef } : {}),
     });
 
-    const cloneRes = await execFileSafe("git", cloneCfg.args, {
+    let cloneRes = await execFileSafe("git", cloneCfg.args, {
       env: cloneCfg.env,
-      timeoutMs: 30_000,
+      timeoutMs: 120_000,
     });
+
+    // If an authenticated GitHub clone fails with AUTH_REQUIRED (e.g. expired token),
+    // retry once anonymously so public repositories still succeed cleanly.
+    if (cloneRes.exitCode !== 0 && parsed.type === "github" && credential.token) {
+      const firstErr = redactSensitiveTokens(`${cloneRes.stderr}\n${cloneRes.stdout}`.trim(), [
+        credential.token,
+      ]);
+      if (classifyUpstreamFailure(firstErr) === "AUTH_REQUIRED") {
+        fs.rmSync(cloneDir, { recursive: true, force: true });
+        const anonCfg = buildHardenedGitCloneConfig({
+          sourceType: parsed.type,
+          locator: parsed.locator,
+          cloneDir,
+          baseEnv: ctx.env,
+          homeDir: ctx.homeDir,
+          token: null,
+          shallow: true,
+          ...(parsed.defaultRef ? { branchRef: parsed.defaultRef } : {}),
+        });
+        const anonRes = await execFileSafe("git", anonCfg.args, {
+          env: anonCfg.env,
+          timeoutMs: 120_000,
+        });
+        if (anonRes.exitCode === 0) {
+          cloneRes = anonRes;
+        }
+      }
+    }
 
     if (cloneRes.exitCode !== 0) {
       const sanitizedErr = redactSensitiveTokens(`${cloneRes.stderr}\n${cloneRes.stdout}`.trim(), [

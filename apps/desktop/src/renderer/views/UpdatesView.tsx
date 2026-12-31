@@ -9,6 +9,7 @@ import type {
 import { type ReactElement, useCallback, useEffect, useRef, useState } from "react";
 import { type AssetDiffViewData, FileDiffViewer } from "../components/FileDiffViewer";
 import { type SemanticBadgeTone, StatusBadge, StudioIcon } from "../components/StudioIcons";
+import { StudioSelect } from "../components/ui";
 
 interface UpdateCenterItem {
   readonly assetId: AssetId;
@@ -330,7 +331,7 @@ export function UpdatesView(props: UpdatesViewProps): ReactElement {
         );
       } else if (execResp.data.succeeded.length > 0) {
         setStatusMessage(
-          `已安全升级 "${execResp.data.succeeded[0]?.skillName ?? ""}"（个人中文备注与原宿主启用范围完整保留）`,
+          `已安全升级 "${execResp.data.succeeded[0]?.skillName ?? ""}"（个人中文备注与原 AI 工具启用范围完整保留）`,
         );
       }
       await loadCachedCenter();
@@ -453,24 +454,22 @@ export function UpdatesView(props: UpdatesViewProps): ReactElement {
 
       <section aria-label="更新策略与检查工具栏" className="ag-card">
         <div className="ag-row-between">
-          <label className="ag-row">
+          <div className="ag-row">
             <span className="ag-field__label" style={{ fontWeight: 600 }}>
               全局默认更新策略:
             </span>
-            <select
+            <StudioSelect<ConcreteUpdatePolicy>
               aria-label="全局默认更新策略"
               value={globalPolicy}
-              onChange={(e) =>
-                void handlePolicyChange("global", e.target.value as ConcreteUpdatePolicy)
-              }
-              className="ag-select"
-            >
-              <option value="standard">标准 (standard)</option>
-              <option value="cautious">谨慎 (cautious)</option>
-              <option value="locked">锁定 (locked)</option>
-              <option value="paused">暂停 (paused)</option>
-            </select>
-          </label>
+              onValueChange={(next) => void handlePolicyChange("global", next)}
+              options={[
+                { value: "standard", label: "标准 (standard)" },
+                { value: "cautious", label: "谨慎 (cautious)" },
+                { value: "locked", label: "锁定 (locked)" },
+                { value: "paused", label: "暂停 (paused)" },
+              ]}
+            />
+          </div>
 
           <div className="ag-row">
             <button
@@ -598,23 +597,23 @@ export function UpdatesView(props: UpdatesViewProps): ReactElement {
                       ) : null}
                     </div>
 
-                    <label className="ag-row">
+                    <div className="ag-row">
                       <span className="ag-muted">单项策略:</span>
-                      <select
+                      <StudioSelect<UpdatePolicy>
                         aria-label={`更新策略 ${item.skillName}`}
+                        variant="compact"
+                        align="end"
                         value={item.configuredPolicy}
-                        onChange={(e) =>
-                          void handlePolicyChange(item.assetId, e.target.value as UpdatePolicy)
-                        }
-                        className="ag-select"
-                      >
-                        <option value="inherit">继承全局 ({globalPolicy})</option>
-                        <option value="standard">标准 (standard)</option>
-                        <option value="cautious">谨慎 (cautious)</option>
-                        <option value="locked">锁定 (locked)</option>
-                        <option value="paused">暂停 (paused)</option>
-                      </select>
-                    </label>
+                        onValueChange={(next) => void handlePolicyChange(item.assetId, next)}
+                        options={[
+                          { value: "inherit", label: `继承全局 (${globalPolicy})` },
+                          { value: "standard", label: "标准 (standard)" },
+                          { value: "cautious", label: "谨慎 (cautious)" },
+                          { value: "locked", label: "锁定 (locked)" },
+                          { value: "paused", label: "暂停 (paused)" },
+                        ]}
+                      />
+                    </div>
                   </div>
 
                   <div className="ag-row" style={{ paddingTop: 2 }}>

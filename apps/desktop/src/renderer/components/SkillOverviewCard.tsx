@@ -12,6 +12,7 @@ import { HOST_DISPLAY_NAMES } from "../views/OverviewView";
 import { EnablementPlanModal, type EnablementPlanViewData } from "./EnablementPlanModal";
 import { type SemanticBadgeTone, StatusBadge, StudioIcon } from "./StudioIcons";
 import { TechnicalDetailsDisclosure } from "./TechnicalDetailsDisclosure";
+import { StudioSelect } from "./ui";
 
 interface DetectedHostInfo {
   readonly id: StudioHostId;
@@ -178,6 +179,29 @@ export function SkillOverviewCard(props: SkillOverviewCardProps): ReactElement {
     }
   }
 
+  async function handleOpenAssetFolder(): Promise<void> {
+    setInlineErr(null);
+    setInlineMsg(null);
+    try {
+      const resp = await window.skillStudio.invoke<{ opened: boolean; path: string }>(
+        "shell:openPath",
+        { assetId: asset.assetId },
+      );
+      if (!resp.ok || !resp.data) {
+        setInlineErr(resp.error?.message ?? "打开技能所在目录失败");
+        return;
+      }
+      setInlineMsg(`已在访达中打开目录：${resp.data.path}`);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      setInlineErr(
+        message.includes("No handler registered")
+          ? "桌面端主进程尚未重启（请 Ctrl+C 停止后重新运行 pnpm studio:desktop:dev）"
+          : `打开技能所在目录失败：${message}`,
+      );
+    }
+  }
+
   async function handleConfirmModalExecute(): Promise<void> {
     if (!modalPlan || !pendingToggle) return;
     setBusy(true);
@@ -286,6 +310,14 @@ export function SkillOverviewCard(props: SkillOverviewCardProps): ReactElement {
               {showAuditDetails ? "收起体检明细" : `查看体检明细 (${overview.audit.issues.length})`}
             </button>
           ) : null}
+          <button
+            type="button"
+            onClick={() => void handleOpenAssetFolder()}
+            className="ag-btn ag-btn--sm"
+          >
+            <StudioIcon name="folder" size={13} />
+            <span>打开所在目录</span>
+          </button>
           <button type="button" onClick={() => void onExportZip()} className="ag-btn ag-btn--sm">
             导出干净 .zip 分享包
           </button>
@@ -360,20 +392,19 @@ export function SkillOverviewCard(props: SkillOverviewCardProps): ReactElement {
         <div className="ag-row-between">
           <div className="ag-row">
             <span style={{ fontSize: 12.5, fontWeight: 600 }}>原地一键开关：</span>
-            <select
+            <StudioSelect
               aria-label="原位开关目标范围"
+              variant="compact"
               value={targetScopeValue}
-              onChange={(e) => setTargetScopeValue(e.target.value)}
-              className="ag-select"
-              style={{ width: "auto", padding: "4px 8px", fontSize: 12 }}
-            >
-              <option value="global">所有项目通用（全局）</option>
-              {projects.map((p) => (
-                <option key={p.projectId} value={p.rootPath}>
-                  仅项目：{p.displayName}
-                </option>
-              ))}
-            </select>
+              onValueChange={setTargetScopeValue}
+              options={[
+                { value: "global", label: "所有项目通用（全局）" },
+                ...projects.map((p) => ({
+                  value: p.rootPath,
+                  label: `仅项目：${p.displayName}`,
+                })),
+              ]}
+            />
           </div>
           <span className="ag-muted">
             无冲突时点一下立即生效；有共用目录或同名版本时会先弹窗提醒

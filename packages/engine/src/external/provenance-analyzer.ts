@@ -115,12 +115,14 @@ function readDetectedSkillName(dir: string, fallback: string): string {
   return fallback;
 }
 
-function isProtectedTarget(installPath: string, realPath: string | null, name: string): boolean {
+export function isProtectedToolSkillName(name: string): boolean {
+  const normalized = name.trim().toLowerCase();
+  return PROTECTED_NAME_PREFIXES.some((p) => normalized.startsWith(p));
+}
+
+export function isProtectedSystemPath(installPath: string, realPath: string | null): boolean {
   const base = path.basename(installPath);
-  if (
-    base === ".system" ||
-    PROTECTED_NAME_PREFIXES.some((p) => base.startsWith(p) || name.startsWith(p))
-  ) {
+  if (base === ".system") {
     return true;
   }
   const candidates = [installPath, ...(realPath ? [realPath] : [])];
@@ -130,6 +132,14 @@ function isProtectedTarget(installPath: string, realPath: string | null, name: s
   return candidates.some((p) =>
     PROTECTED_SYSTEM_ROOTS.some((root) => p === root || p.startsWith(`${root}${path.sep}`)),
   );
+}
+
+function isProtectedTarget(installPath: string, realPath: string | null, name: string): boolean {
+  if (isProtectedSystemPath(installPath, realPath)) {
+    return true;
+  }
+  const base = path.basename(installPath);
+  return isProtectedToolSkillName(base) || isProtectedToolSkillName(name);
 }
 
 export function computeExternalContentTreeSha256(dir: string): string {

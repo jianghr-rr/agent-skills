@@ -19,6 +19,7 @@
     "typecheck": "tsc -p tsconfig.node.json --noEmit && tsc -p tsconfig.web.json --noEmit"
   },
   "devDependencies": {
+    "@radix-ui/react-select": "^2.5.3",
     "@skill-studio/engine": "workspace:*",
     "@skill-studio/shared": "workspace:*",
     "@types/node": "^26.6.7",

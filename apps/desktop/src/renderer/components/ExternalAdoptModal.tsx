@@ -38,8 +38,8 @@ const CONFIDENCE_META: Readonly<
 const ADOPTABLE_LABELS: Readonly<
   Record<DiscoveredExternalInstallation["adoptableStatus"], string>
 > = {
-  eligible: "可安全纳管",
-  "blocked-protected": "开发工具自带技能，不纳管",
+  eligible: "可安全接入管理",
+  "blocked-protected": "开发工具自带技能，不直接接管",
   "blocked-unmanaged-owner": "原有连接归属不明，暂不接管",
   "blocked-unknown-origin": "来源未核实，仅支持复制副本",
 };
@@ -81,12 +81,12 @@ export function ExternalAdoptModal(props: ExternalAdoptModalProps): ReactElement
     >
       <div className="ag-modal">
         <h3 className="ag-modal__title">
-          纳管电脑原有技能：<code>{plan.skillName}</code>
+          交由技能库统一管理：<code>{plan.skillName}</code>
         </h3>
 
         <div className="ag-subcard">
           <div>
-            纳管后类型：
+            接入后类型：
             <strong>
               {plan.resultingKind === "adapted"
                 ? "检测到本地修改，将保存为“我的修改版”（可自由编辑）"
@@ -129,7 +129,7 @@ export function ExternalAdoptModal(props: ExternalAdoptModalProps): ReactElement
               checked={ackRiskChecked}
               onChange={(e) => setAckRiskChecked(e.target.checked)}
             />
-            <span>我已知悉上述安全风险，确认仍将其纳管进技能库</span>
+            <span>我已知悉上述安全风险，确认仍将其接入技能库管理</span>
           </label>
         ) : null}
 
@@ -143,7 +143,7 @@ export function ExternalAdoptModal(props: ExternalAdoptModalProps): ReactElement
           </ol>
         ) : !plan.canExecute ? (
           <div role="alert" className="ag-banner ag-banner--danger">
-            <span>无法纳管：{plan.blockReason}</span>
+            <span>无法接入管理：{plan.blockReason}</span>
           </div>
         ) : null}
 
@@ -167,7 +167,7 @@ export function ExternalAdoptModal(props: ExternalAdoptModalProps): ReactElement
               onClick={() => void onConfirm(ackRiskChecked)}
               className="ag-btn ag-btn--warning"
             >
-              确认纳管到我的技能库
+              确认交由技能库管理
             </button>
           ) : null}
         </div>
@@ -192,8 +192,25 @@ export function ExternalInstallationsPanel(props: ExternalInstallationsPanelProp
   const [plan, setPlan] = useState<AdoptPlanView | null>(null);
   const [pendingImportRiskItem, setPendingImportRiskItem] =
     useState<DiscoveredExternalInstallation | null>(null);
+  const [pendingImportRiskSkillName, setPendingImportRiskSkillName] = useState<string | undefined>(
+    undefined,
+  );
+  const [pendingForkItem, setPendingForkItem] = useState<DiscoveredExternalInstallation | null>(
+    null,
+  );
+  const [forkSkillNameInput, setForkSkillNameInput] = useState<string>("");
+  const [forkNameError, setForkNameError] = useState<string | null>(null);
+  const [pendingRemoveBrokenItem, setPendingRemoveBrokenItem] =
+    useState<DiscoveredExternalInstallation | null>(null);
+  const [pendingRemoveExternalItem, setPendingRemoveExternalItem] =
+    useState<DiscoveredExternalInstallation | null>(null);
+  const [removingPath, setRemovingPath] = useState<string | null>(null);
   const [importRiskDetails, setImportRiskDetails] = useState<string>("");
   const [importRiskAck, setImportRiskAck] = useState(false);
+  const [importingPath, setImportingPath] = useState<string | null>(null);
+  const [itemFeedback, setItemFeedback] = useState<
+    Record<string, { readonly tone: "success" | "danger"; readonly text: string }>
+  >({});
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -230,32 +247,80 @@ export function ExternalInstallationsPanel(props: ExternalInstallationsPanelProp
   async function handleImport(
     item: DiscoveredExternalInstallation,
     acknowledgeSecurityRisks = false,
+    overrideSkillName?: string,
   ): Promise<void> {
     setError(null);
-    const resp = await window.skillStudio.invoke<{ asset: { assetId: string; kind: string } }>(
-      "external:importCopy",
-      { installPath: item.installPath, acknowledgeSecurityRisks },
-    );
-    if (!resp.ok || !resp.data) {
-      if (
-        resp.error?.details?.requiresSecurityAcknowledgement === true ||
-        resp.error?.details?.reason === "SECURITY_RISK_CONFIRMATION_REQUIRED"
-      ) {
-        setPendingImportRiskItem(item);
-        setImportRiskDetails(resp.error.message);
-        setImportRiskAck(false);
+    setMessage(null);
+    setImportingPath(item.installPath);
+    try {
+      const resp = await window.skillStudio.invoke<{
+        asset: { assetId: string; kind: string; skillName: string };
+      }>("external:importCopy", {
+        installPath: item.installPath,
+        ...(overrideSkillName ? { skillName: overrideSkillName } : {}),
+        acknowledgeSecurityRisks,
+      });
+      if (!resp.ok || !resp.data) {
+        if (
+          resp.error?.details?.requiresSecurityAcknowledgement === true ||
+          resp.error?.details?.reason === "SECURITY_RISK_CONFIRMATION_REQUIRED"
+        ) {
+          setPendingForkItem(null);
+          setPendingImportRiskItem(item);
+          setPendingImportRiskSkillName(overrideSkillName);
+          setImportRiskDetails(resp.error.message);
+          setImportRiskAck(false);
+          return;
+        }
+        const errText = resp.error?.message ?? "复制副本到技能库失败";
+        if (pendingForkItem) {
+          setForkNameError(errText);
+        }
+        setError(errText);
+        setItemFeedback((prev) => ({
+          ...prev,
+          [item.installPath]: { tone: "danger", text: errText },
+        }));
         return;
       }
-      setError(resp.error?.message ?? "复制副本到技能库失败");
+      setPendingForkItem(null);
+      setForkNameError(null);
+      setPendingImportRiskItem(null);
+      setPendingImportRiskSkillName(undefined);
+      setImportRiskAck(false);
+      const kindLabel = resp.data.asset.kind === "adapted" ? "我的修改版" : "收藏原版";
+      const finalName = resp.data.asset.skillName || overrideSkillName || item.detectedSkillName;
+      const okText = `已复制副本到我的技能库：${finalName}（${kindLabel}），原文件夹保持不变`;
+      setMessage(okText);
+      setItemFeedback((prev) => ({
+        ...prev,
+        [item.installPath]: { tone: "success", text: okText },
+      }));
+      await onDataMutated?.();
+    } finally {
+      setImportingPath(null);
+    }
+  }
+
+  function handleOpenForkProtectedModal(item: DiscoveredExternalInstallation): void {
+    setForkNameError(null);
+    setForkSkillNameInput(item.detectedSkillName.replace(/^speckit-/i, "custom-"));
+    setPendingForkItem(item);
+  }
+
+  async function handleSubmitForkProtected(): Promise<void> {
+    if (!pendingForkItem) return;
+    const trimmed = forkSkillNameInput.trim();
+    if (!/^[a-z0-9][a-z0-9-]{0,63}$/.test(trimmed)) {
+      setForkNameError("技能名仅允许 1–64 位小写字母、数字和短横线（如 my-spec-plan）");
       return;
     }
-    setPendingImportRiskItem(null);
-    setImportRiskAck(false);
-    const kindLabel = resp.data.asset.kind === "adapted" ? "我的修改版" : "收藏原版";
-    setMessage(
-      `已复制副本到我的技能库：${item.detectedSkillName}（${kindLabel}），原文件夹保持不变`,
-    );
-    await onDataMutated?.();
+    if (trimmed.toLowerCase().startsWith("speckit-")) {
+      setForkNameError("二改副本必须使用不以 speckit- 开头的新技能名，避免与原项目工具冲突");
+      return;
+    }
+    setForkNameError(null);
+    await handleImport(pendingForkItem, false, trimmed);
   }
 
   async function handlePlanAdopt(item: DiscoveredExternalInstallation): Promise<void> {
@@ -264,7 +329,7 @@ export function ExternalInstallationsPanel(props: ExternalInstallationsPanelProp
       installPath: item.installPath,
     });
     if (!resp.ok || !resp.data) {
-      setError(resp.error?.message ?? "生成纳管预览失败");
+      setError(resp.error?.message ?? "生成接入预览失败");
       return;
     }
     setPlan(resp.data);
@@ -294,16 +359,70 @@ export function ExternalInstallationsPanel(props: ExternalInstallationsPanelProp
       },
     );
     if (!resp.ok || !resp.data) {
-      setError(resp.error?.message ?? "纳管失败（原文件夹已自动还原）");
+      setError(resp.error?.message ?? "接入管理失败（原文件夹已自动还原）");
       setPlan(null);
       await load();
       return;
     }
     const kindLabel = resp.data.asset.kind === "adapted" ? "我的修改版" : "收藏原版";
-    setMessage(`已完成纳管：${plan.skillName}（${kindLabel}）`);
+    setMessage(`已交由技能库管理：${plan.skillName}（${kindLabel}）`);
     setPlan(null);
     await load();
     await onDataMutated?.();
+  }
+
+  async function handleConfirmRemoveBroken(): Promise<void> {
+    if (!pendingRemoveBrokenItem) return;
+    setError(null);
+    const resp = await window.skillStudio.invoke<{
+      removed: Array<{ installPath: string; skillName: string }>;
+      skipped: Array<{ installPath: string; reason: string }>;
+    }>("external:removeBrokenSymlinks", {
+      installPaths: [pendingRemoveBrokenItem.installPath],
+    });
+    if (!resp.ok || !resp.data) {
+      setError(resp.error?.message ?? "删除失效外部连接失败");
+      return;
+    }
+    const skillName = pendingRemoveBrokenItem.detectedSkillName;
+    setPendingRemoveBrokenItem(null);
+    setMessage(`已删除原文件已丢失的外部连接：${skillName}`);
+    await load();
+    await onDataMutated?.();
+  }
+
+  async function handleConfirmRemoveExternal(): Promise<void> {
+    if (!pendingRemoveExternalItem) return;
+    const target = pendingRemoveExternalItem;
+    setError(null);
+    setMessage(null);
+    setRemovingPath(target.installPath);
+    try {
+      const resp = await window.skillStudio.invoke<{
+        removed: boolean;
+        skillName: string;
+        entryKind: string;
+      }>("external:removeInstallation", {
+        installPath: target.installPath,
+      });
+      if (!resp.ok || !resp.data) {
+        const errText = resp.error?.message ?? "移除外部安装失败";
+        setError(errText);
+        setItemFeedback((prev) => ({
+          ...prev,
+          [target.installPath]: { tone: "danger", text: errText },
+        }));
+        setPendingRemoveExternalItem(null);
+        return;
+      }
+      setPendingRemoveExternalItem(null);
+      const kindLabel = target.entryKind === "external-symlink" ? "快捷连接" : "实体文件夹";
+      setMessage(`已移除 ${target.detectedSkillName} 的原有${kindLabel}`);
+      await load();
+      await onDataMutated?.();
+    } finally {
+      setRemovingPath(null);
+    }
   }
 
   const q = searchQuery.trim().toLowerCase();
@@ -321,41 +440,9 @@ export function ExternalInstallationsPanel(props: ExternalInstallationsPanelProp
       ) : null}
       {message ? <output className="ag-banner ag-banner--success">{message}</output> : null}
 
-      {pendingImportRiskItem ? (
-        <div role="alert" className="ag-banner ag-banner--danger ag-banner--stack">
-          <strong>安全风险提醒：{pendingImportRiskItem.detectedSkillName}</strong>
-          <div style={{ fontSize: 12.5 }}>{importRiskDetails}</div>
-          <label className="ag-checkbox-label" style={{ color: "var(--ag-fg)" }}>
-            <input
-              type="checkbox"
-              checked={importRiskAck}
-              onChange={(e) => setImportRiskAck(e.target.checked)}
-            />
-            <span>我已知悉上述安全风险，仅作为只读参考复制进技能库</span>
-          </label>
-          <div className="ag-row">
-            <button
-              type="button"
-              disabled={!importRiskAck}
-              onClick={() => void handleImport(pendingImportRiskItem, true)}
-              className="ag-btn ag-btn--warning ag-btn--sm"
-            >
-              确认复制进技能库
-            </button>
-            <button
-              type="button"
-              onClick={() => setPendingImportRiskItem(null)}
-              className="ag-btn ag-btn--sm"
-            >
-              取消
-            </button>
-          </div>
-        </div>
-      ) : null}
-
       {visible.length === 0 ? (
         <p className="ag-muted" style={{ margin: 0 }}>
-          未发现未纳管的电脑原有外部技能。
+          未发现未接入管理的电脑原有外部技能。
         </p>
       ) : (
         <div className="ag-stack-sm">
@@ -388,7 +475,7 @@ export function ExternalInstallationsPanel(props: ExternalInstallationsPanelProp
                     tone={item.adoptableStatus === "eligible" ? "primary" : "neutral"}
                     dot={false}
                   >
-                    纳管状态：{ADOPTABLE_LABELS[item.adoptableStatus]}
+                    管理方式：{ADOPTABLE_LABELS[item.adoptableStatus]}
                   </StatusBadge>
                   {item.hasLocalModifications ? (
                     <StatusBadge tone="warning">检测到本地修改</StatusBadge>
@@ -414,10 +501,23 @@ export function ExternalInstallationsPanel(props: ExternalInstallationsPanelProp
                   item.entryKind !== "broken-external-symlink" ? (
                     <button
                       type="button"
+                      disabled={importingPath === item.installPath}
                       className="ag-btn ag-btn--sm"
                       onClick={() => void handleImport(item)}
                     >
-                      复制副本到技能库
+                      {importingPath === item.installPath ? "正在复制..." : "复制副本到技能库"}
+                    </button>
+                  ) : null}
+                  {item.adoptableStatus === "blocked-protected" &&
+                  item.entryKind !== "broken-external-symlink" &&
+                  item.detectedSkillName.toLowerCase().startsWith("speckit-") ? (
+                    <button
+                      type="button"
+                      disabled={importingPath === item.installPath}
+                      className="ag-btn ag-btn--sm ag-btn--soft"
+                      onClick={() => handleOpenForkProtectedModal(item)}
+                    >
+                      {importingPath === item.installPath ? "正在复制..." : "另存为二改副本..."}
                     </button>
                   ) : null}
                   {item.adoptableStatus === "eligible" ? (
@@ -426,10 +526,41 @@ export function ExternalInstallationsPanel(props: ExternalInstallationsPanelProp
                       className="ag-btn ag-btn--sm ag-btn--soft"
                       onClick={() => void handlePlanAdopt(item)}
                     >
-                      预览并纳管...
+                      预览并接入管理...
+                    </button>
+                  ) : null}
+                  {item.entryKind === "broken-external-symlink" ? (
+                    <button
+                      type="button"
+                      className="ag-btn ag-btn--sm ag-btn--danger-outline"
+                      onClick={() => setPendingRemoveBrokenItem(item)}
+                    >
+                      删除失效连接
+                    </button>
+                  ) : item.adoptableStatus !== "blocked-protected" ? (
+                    <button
+                      type="button"
+                      disabled={removingPath === item.installPath}
+                      className="ag-btn ag-btn--sm ag-btn--danger-outline"
+                      onClick={() => setPendingRemoveExternalItem(item)}
+                    >
+                      {removingPath === item.installPath
+                        ? "正在移除..."
+                        : item.entryKind === "external-symlink"
+                          ? "删除快捷连接"
+                          : "删除原有文件夹"}
                     </button>
                   ) : null}
                 </div>
+                {itemFeedback[item.installPath] ? (
+                  <div
+                    role={itemFeedback[item.installPath]?.tone === "danger" ? "alert" : "status"}
+                    className={`ag-banner ag-banner--${itemFeedback[item.installPath]?.tone}`}
+                    style={{ fontSize: 12.5, padding: "8px 10px" }}
+                  >
+                    <span>{itemFeedback[item.installPath]?.text}</span>
+                  </div>
+                ) : null}
                 <TechnicalDetailsDisclosure
                   items={[{ label: "所在文件夹路径", value: item.installPath }]}
                 />
@@ -444,6 +575,210 @@ export function ExternalInstallationsPanel(props: ExternalInstallationsPanelProp
           onCancel={() => setPlan(null)}
           onConfirm={handleConfirmAdopt}
         />
+      ) : null}
+      {pendingImportRiskItem ? (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="安全风险确认"
+          className="ag-modal-backdrop"
+        >
+          <div className="ag-modal">
+            <h3 className="ag-modal__title">
+              安全风险提醒：<code>{pendingImportRiskItem.detectedSkillName}</code>
+            </h3>
+            <div className="ag-banner ag-banner--danger" style={{ fontSize: 12.5 }}>
+              <span>{importRiskDetails}</span>
+            </div>
+            <label className="ag-checkbox-label" style={{ color: "var(--ag-fg)" }}>
+              <input
+                type="checkbox"
+                checked={importRiskAck}
+                onChange={(e) => setImportRiskAck(e.target.checked)}
+              />
+              <span>我已知悉上述安全风险，仅作为只读参考复制进技能库</span>
+            </label>
+            <div className="ag-modal__footer">
+              <button
+                type="button"
+                onClick={() => {
+                  setPendingImportRiskItem(null);
+                  setPendingImportRiskSkillName(undefined);
+                }}
+                className="ag-btn"
+              >
+                取消
+              </button>
+              <button
+                type="button"
+                disabled={!importRiskAck || importingPath === pendingImportRiskItem.installPath}
+                onClick={() =>
+                  void handleImport(pendingImportRiskItem, true, pendingImportRiskSkillName)
+                }
+                className="ag-btn ag-btn--warning"
+              >
+                确认复制进技能库
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
+      {pendingForkItem ? (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="另存为二改副本"
+          className="ag-modal-backdrop"
+        >
+          <div className="ag-modal">
+            <h3 className="ag-modal__title">
+              另存为二改副本：<code>{pendingForkItem.detectedSkillName}</code>
+            </h3>
+            <p className="ag-secondary" style={{ margin: 0, fontSize: 13 }}>
+              原项目中的 <code>{pendingForkItem.detectedSkillName}</code> 将保持
+              <strong>100% 只读不动</strong>（绝不接管或删除）。请输入一个新的非{" "}
+              <code>speckit-</code> 技能英文名，系统会复制为「我的修改版」并自动同步改写副本{" "}
+              <code>SKILL.md</code> 中的名称。
+            </p>
+            <label className="ag-field">
+              <span className="ag-field__label">新技能英文名（必填，不得以 speckit- 开头）</span>
+              <input
+                type="text"
+                aria-label="二改副本新技能名称"
+                value={forkSkillNameInput}
+                onChange={(e) => {
+                  setForkSkillNameInput(e.target.value);
+                  setForkNameError(null);
+                }}
+                placeholder="例如：my-spec-plan"
+                maxLength={64}
+                className="ag-input"
+              />
+            </label>
+            {forkNameError ? (
+              <div role="alert" className="ag-banner ag-banner--danger" style={{ fontSize: 12.5 }}>
+                <span>{forkNameError}</span>
+              </div>
+            ) : null}
+            <div className="ag-modal__footer">
+              <button
+                type="button"
+                disabled={importingPath === pendingForkItem.installPath}
+                className="ag-btn"
+                onClick={() => {
+                  setPendingForkItem(null);
+                  setForkNameError(null);
+                }}
+              >
+                取消
+              </button>
+              <button
+                type="button"
+                disabled={importingPath === pendingForkItem.installPath}
+                className="ag-btn ag-btn--primary"
+                onClick={() => void handleSubmitForkProtected()}
+              >
+                {importingPath === pendingForkItem.installPath
+                  ? "正在另存为副本..."
+                  : "确认另存为二改副本"}
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
+      {pendingRemoveBrokenItem ? (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="确认删除失效外部连接"
+          className="ag-modal-backdrop"
+        >
+          <div className="ag-modal ag-modal--sm">
+            <h3 className="ag-modal__title">
+              确认删除失效连接：<code>{pendingRemoveBrokenItem.detectedSkillName}</code>？
+            </h3>
+            <p className="ag-secondary" style={{ margin: 0, fontSize: 13 }}>
+              该条目指向的原文件已丢失，本次仅删除失效的软链接本身，不会影响任何其他文件。
+            </p>
+            <div className="ag-subcard ag-mono" style={{ fontSize: 11.5 }}>
+              {pendingRemoveBrokenItem.installPath}
+            </div>
+            <div className="ag-modal__footer">
+              <button
+                type="button"
+                className="ag-btn"
+                onClick={() => setPendingRemoveBrokenItem(null)}
+              >
+                取消
+              </button>
+              <button
+                type="button"
+                className="ag-btn ag-btn--danger"
+                onClick={() => void handleConfirmRemoveBroken()}
+              >
+                确认删除失效连接
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
+      {pendingRemoveExternalItem ? (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="确认移除外部安装"
+          className="ag-modal-backdrop"
+        >
+          <div className="ag-modal">
+            <h3 className="ag-modal__title">
+              确认删除
+              {pendingRemoveExternalItem.entryKind === "external-symlink"
+                ? "快捷连接"
+                : "原有文件夹"}
+              ：<code>{pendingRemoveExternalItem.detectedSkillName}</code>？
+            </h3>
+            {pendingRemoveExternalItem.entryKind === "external-symlink" ? (
+              <p className="ag-secondary" style={{ margin: 0, fontSize: 13 }}>
+                本次<strong>仅删除该快捷链接本身</strong>
+                ，不会删除链接指向的原始仓库或文件夹。删完后可在「技能库」里重新一键开启。
+              </p>
+            ) : (
+              <div className="ag-banner ag-banner--danger" style={{ fontSize: 12.5 }}>
+                <span>
+                  <strong>不可撤销警告：</strong>
+                  这将永久删除该 AI 工具目录里的<strong>实体文件夹</strong>
+                  ！请确认您已先点过「复制副本到技能库」（或在别处有备份），再继续删除。
+                </span>
+              </div>
+            )}
+            <div className="ag-subcard" style={{ fontSize: 12 }}>
+              <div className="ag-muted">将要移除的路径：</div>
+              <div className="ag-mono" style={{ marginTop: 4, wordBreak: "break-all" }}>
+                {pendingRemoveExternalItem.installPath}
+              </div>
+            </div>
+            <div className="ag-modal__footer">
+              <button
+                type="button"
+                disabled={removingPath === pendingRemoveExternalItem.installPath}
+                className="ag-btn"
+                onClick={() => setPendingRemoveExternalItem(null)}
+              >
+                取消
+              </button>
+              <button
+                type="button"
+                disabled={removingPath === pendingRemoveExternalItem.installPath}
+                className="ag-btn ag-btn--danger"
+                onClick={() => void handleConfirmRemoveExternal()}
+              >
+                {pendingRemoveExternalItem.entryKind === "external-symlink"
+                  ? "确认删除快捷连接"
+                  : "确认永久删除该文件夹"}
+              </button>
+            </div>
+          </div>
+        </div>
       ) : null}
     </section>
   );
