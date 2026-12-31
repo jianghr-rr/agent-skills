@@ -1,140 +1,43 @@
 import type {
   AssetId,
-  AssetKind,
   AssetManifestEntry,
   PortableDependencySlot,
   RegisteredLibrary,
-  SKILL_STUDIO_SCHEMA_VERSION,
-  WorkflowBinding,
   WorkflowSpec,
   WorkflowStage,
 } from "@skill-studio/shared";
-import { type FormEvent, type ReactElement, useCallback, useEffect, useState } from "react";
-import { type SemanticBadgeTone, StatusBadge, StudioIcon } from "../components/StudioIcons";
-import { TechnicalDetailsDisclosure } from "../components/TechnicalDetailsDisclosure";
+import { type ReactElement, useCallback, useEffect, useMemo, useState } from "react";
+import { StatusBadge, StudioIcon } from "../components/StudioIcons";
 import { StudioSelect } from "../components/ui";
-import { WorkflowStageBuilder } from "../components/WorkflowStageBuilder";
-
-interface EnrichedLibraryAssetItem {
-  readonly asset: AssetManifestEntry;
-}
-
-interface WorkflowDocumentView {
-  readonly asset: AssetManifestEntry;
-  readonly authoringMode: "visual" | "handwritten";
-  readonly sourceDir: string;
-  readonly visualSpec: WorkflowSpec | null;
-  readonly handwrittenManifest: {
-    readonly schemaVersion: typeof SKILL_STUDIO_SCHEMA_VERSION;
-    readonly portableDependencies: PortableDependencySlot[];
-  } | null;
-  readonly portableDependencies: PortableDependencySlot[];
-  readonly bindings: WorkflowBinding[];
-  readonly skillMdContent: string;
-  readonly diskSkillMdSha256: string;
-  readonly hasExternalSkillMdDrift: boolean;
-}
-
-interface WorkflowSlotResolutionView {
-  readonly slotKey: string;
-  readonly expectedSkillName: string;
-  readonly sourceHint?: string;
-  readonly status:
-    | "RESOLVED_BOUND"
-    | "RESOLVED_SINGLE_CANDIDATE"
-    | "UNBOUND_AMBIGUOUS"
-    | "MISSING_DEPENDENCY"
-    | "BROKEN_BINDING";
-  readonly boundTargetAssetId: AssetId | null;
-  readonly resolvedAssetId: AssetId | null;
-  readonly candidates: Array<{
-    readonly assetId: AssetId;
-    readonly skillName: string;
-    readonly kind: AssetKind;
-    readonly sourceRef: string;
-  }>;
-}
-
-interface WorkflowDagReportView {
-  readonly assetId: AssetId;
-  readonly skillName: string;
-  readonly kind: AssetKind;
-  readonly compositeLayer: number;
-  readonly valid: boolean;
-  readonly slotResolutions: WorkflowSlotResolutionView[];
-  readonly expandedDependencies: Array<{
-    readonly assetId: AssetId;
-    readonly skillName: string;
-    readonly kind: AssetKind;
-    readonly compositeLayer: number;
-    readonly depth: number;
-  }>;
-  readonly issues: Array<{
-    readonly code: string;
-    readonly message: string;
-    readonly slotKey?: string;
-  }>;
-}
-
-interface WorkflowCompilePreviewView {
-  readonly assetId: AssetId;
-  readonly skillName: string;
-  readonly authoringMode: "visual" | "handwritten";
-  readonly compiledMarkdown: string;
-  readonly compiledSha256: string;
-  readonly diskSkillMdContent: string;
-  readonly diskSkillMdSha256: string;
-  readonly expectedGeneratedSha256: string | null;
-  readonly hasExternalConflict: boolean;
-  readonly diffText: string;
-  readonly conflictPlanDigest: string | null;
-}
-
-interface WorkflowImpactReportView {
-  readonly targetAssetId: AssetId;
-  readonly targetSkillName: string;
-  readonly targetKind: AssetKind;
-  readonly directReferrers: Array<{
-    readonly workflowAssetId: AssetId;
-    readonly workflowSkillName: string;
-    readonly slotKey: string;
-  }>;
-  readonly indirectReferrers: Array<{
-    readonly workflowAssetId: AssetId;
-    readonly workflowSkillName: string;
-    readonly slotKey: string;
-    readonly viaWorkflowSkillName: string | null;
-  }>;
-}
-
-interface ExternalConflictModalState {
-  readonly assetId: AssetId;
-  readonly diffText: string;
-  readonly planDigest: string;
-}
+import { WorkflowCanvas } from "../components/workflows/WorkflowCanvas";
+import { WorkflowCreateModal } from "../components/workflows/WorkflowCreateModal";
+import { WorkflowImpactTab } from "../components/workflows/WorkflowImpactTab";
+import { WorkflowInspectorDrawer } from "../components/workflows/WorkflowInspectorDrawer";
+import { WorkflowPreviewTab } from "../components/workflows/WorkflowPreviewTab";
+import {
+  AUTHORING_MODE_LABELS,
+  deriveToolbarStatusBadge,
+  type EnrichedLibraryAssetItem,
+  type ExternalConflictModalState,
+  generateUniqueSlotKey,
+  insertStageAt,
+  moveStage,
+  type PendingSlotBindings,
+  renumberStages,
+  type WorkflowCanvasSelection,
+  type WorkflowCompilePreviewView,
+  type WorkflowDagReportView,
+  type WorkflowDocumentView,
+  type WorkflowImpactReportView,
+  type WorkflowWorkspaceTab,
+} from "../components/workflows/workflow-types";
 
 export interface WorkflowsViewProps {
   readonly activeLibrary: RegisteredLibrary | null;
   readonly onDataMutated: () => Promise<void>;
   readonly onNavigateToAgents: (assetId?: AssetId) => void;
+  readonly onOpenAssetInLibrary?: (assetId: AssetId) => void;
 }
-
-const SLOT_STATUS_LABELS: Readonly<Record<WorkflowSlotResolutionView["status"], string>> = {
-  RESOLVED_BOUND: "已显式绑定本机资产",
-  RESOLVED_SINGLE_CANDIDATE: "唯一匹配候选就绪",
-  UNBOUND_AMBIGUOUS: "多同名候选待显式绑定 (UNBOUND_AMBIGUOUS · 禁止静默猜测)",
-  MISSING_DEPENDENCY: "依赖尚未加入资产库",
-  BROKEN_BINDING: "绑定目标已失效",
-};
-
-const SLOT_STATUS_TONES: Readonly<Record<WorkflowSlotResolutionView["status"], SemanticBadgeTone>> =
-  {
-    RESOLVED_BOUND: "primary",
-    RESOLVED_SINGLE_CANDIDATE: "accent",
-    UNBOUND_AMBIGUOUS: "warning",
-    MISSING_DEPENDENCY: "danger",
-    BROKEN_BINDING: "danger",
-  };
 
 function renderColoredDiffLines(diffText: string): ReactElement[] {
   const occurrence = new Map<string, number>();
@@ -161,14 +64,15 @@ function renderColoredDiffLines(diffText: string): ReactElement[] {
 }
 
 export function WorkflowsView(props: WorkflowsViewProps): ReactElement {
-  const { activeLibrary, onDataMutated, onNavigateToAgents } = props;
+  const { activeLibrary, onDataMutated, onNavigateToAgents, onOpenAssetInLibrary } = props;
 
   const [allAssets, setAllAssets] = useState<AssetManifestEntry[]>([]);
   const [selectedWorkflowId, setSelectedWorkflowId] = useState<AssetId | null>(null);
+  const [activeTab, setActiveTab] = useState<WorkflowWorkspaceTab>("canvas");
 
-  const [newName, setNewName] = useState("");
-  const [newMode, setNewMode] = useState<"visual" | "handwritten">("visual");
-  const [newDesc, setNewDesc] = useState("");
+  const [createModalOpen, setCreateModalOpen] = useState(false);
+  const [creatingWorkflow, setCreatingWorkflow] = useState(false);
+  const [createModalError, setCreateModalError] = useState<string | null>(null);
 
   const [doc, setDoc] = useState<WorkflowDocumentView | null>(null);
   const [editDescription, setEditDescription] = useState("");
@@ -176,10 +80,8 @@ export function WorkflowsView(props: WorkflowsViewProps): ReactElement {
   const [editStages, setEditStages] = useState<WorkflowStage[]>([]);
   const [generatedSha, setGeneratedSha] = useState("");
 
-  const [slotKeyInput, setSlotKeyInput] = useState("");
-  const [slotSkillInput, setSlotSkillInput] = useState("");
-  const [slotHintInput, setSlotHintInput] = useState("");
-
+  const [selection, setSelection] = useState<WorkflowCanvasSelection>({ kind: "trigger" });
+  const [pendingBindings, setPendingBindings] = useState<PendingSlotBindings>({});
   const [selectedCandidateBySlot, setSelectedCandidateBySlot] = useState<Record<string, AssetId>>(
     {},
   );
@@ -194,7 +96,10 @@ export function WorkflowsView(props: WorkflowsViewProps): ReactElement {
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
-  const compositeWorkflows = allAssets.filter((a) => a.kind === "composite");
+  const compositeWorkflows = useMemo(
+    () => allAssets.filter((asset) => asset.kind === "composite"),
+    [allAssets],
+  );
 
   const loadAssets = useCallback(async () => {
     if (!activeLibrary) {
@@ -207,9 +112,9 @@ export function WorkflowsView(props: WorkflowsViewProps): ReactElement {
     if (resp.ok && resp.data) {
       const entries = resp.data.map((item) => item.asset);
       setAllAssets(entries);
-      const composites = entries.filter((a) => a.kind === "composite");
+      const composites = entries.filter((asset) => asset.kind === "composite");
       setSelectedWorkflowId((prev) => {
-        if (prev && composites.some((c) => c.assetId === prev)) {
+        if (prev && composites.some((wf) => wf.assetId === prev)) {
           return prev;
         }
         return composites[0]?.assetId ?? null;
@@ -217,54 +122,67 @@ export function WorkflowsView(props: WorkflowsViewProps): ReactElement {
     }
   }, [activeLibrary]);
 
-  const loadSelectedWorkflow = useCallback(async (workflowId: AssetId) => {
-    const [docResp, dagResp, prevResp] = await Promise.all([
-      window.skillStudio.invoke<WorkflowDocumentView>("workflow:getSpec", {
-        assetId: workflowId,
-      }),
-      window.skillStudio.invoke<WorkflowDagReportView>("workflow:getDependencyGraph", {
-        assetId: workflowId,
-      }),
-      window.skillStudio.invoke<WorkflowCompilePreviewView>("workflow:previewCompiled", {
-        assetId: workflowId,
-      }),
-    ]);
+  const loadSelectedWorkflow = useCallback(
+    async (workflowId: AssetId, options?: { readonly preserveSelection?: boolean }) => {
+      const [docResp, dagResp, prevResp] = await Promise.all([
+        window.skillStudio.invoke<WorkflowDocumentView>("workflow:getSpec", {
+          assetId: workflowId,
+        }),
+        window.skillStudio.invoke<WorkflowDagReportView>("workflow:getDependencyGraph", {
+          assetId: workflowId,
+        }),
+        window.skillStudio.invoke<WorkflowCompilePreviewView>("workflow:previewCompiled", {
+          assetId: workflowId,
+        }),
+      ]);
 
-    if (docResp.ok && docResp.data) {
-      setDoc(docResp.data);
-      setEditSlots(docResp.data.portableDependencies);
-      if (docResp.data.visualSpec) {
-        setEditDescription(docResp.data.visualSpec.description);
-        setEditStages(docResp.data.visualSpec.stages);
-        setGeneratedSha(docResp.data.visualSpec.generatedSkillMdSha256);
-      } else {
-        setEditDescription("");
-        setEditStages([]);
-        setGeneratedSha(docResp.data.diskSkillMdSha256);
-      }
-    }
-    if (dagResp.ok && dagResp.data) {
-      setDagReport(dagResp.data);
-      const defaults: Record<string, AssetId> = {};
-      for (const slot of dagResp.data.slotResolutions) {
-        if (slot.boundTargetAssetId) {
-          defaults[slot.slotKey] = slot.boundTargetAssetId;
-        } else if (slot.candidates[0]) {
-          defaults[slot.slotKey] = slot.candidates[0].assetId;
+      if (docResp.ok && docResp.data) {
+        const loadedDoc = docResp.data;
+        setDoc(loadedDoc);
+        setEditSlots(loadedDoc.portableDependencies);
+        if (loadedDoc.visualSpec) {
+          setEditDescription(loadedDoc.visualSpec.description);
+          setEditStages(loadedDoc.visualSpec.stages);
+          setGeneratedSha(loadedDoc.visualSpec.generatedSkillMdSha256);
+        } else {
+          setEditDescription("");
+          setEditStages([]);
+          setGeneratedSha(loadedDoc.diskSkillMdSha256);
+        }
+        if (!options?.preserveSelection) {
+          setSelection(
+            loadedDoc.authoringMode === "handwritten"
+              ? { kind: "handwritten-root" }
+              : { kind: "trigger" },
+          );
         }
       }
-      setSelectedCandidateBySlot(defaults);
-    }
-    if (prevResp.ok && prevResp.data) {
-      setPreview(prevResp.data);
-    }
-  }, []);
+      if (dagResp.ok && dagResp.data) {
+        setDagReport(dagResp.data);
+        const defaults: Record<string, AssetId> = {};
+        for (const slot of dagResp.data.slotResolutions) {
+          if (slot.boundTargetAssetId) {
+            defaults[slot.slotKey] = slot.boundTargetAssetId;
+          } else if (slot.candidates[0]) {
+            defaults[slot.slotKey] = slot.candidates[0].assetId;
+          }
+        }
+        setSelectedCandidateBySlot(defaults);
+      }
+      if (prevResp.ok && prevResp.data) {
+        setPreview(prevResp.data);
+      }
+    },
+    [],
+  );
 
   useEffect(() => {
     void loadAssets();
   }, [loadAssets]);
 
   useEffect(() => {
+    setPendingBindings({});
+    setConflictModal(null);
     if (selectedWorkflowId) {
       void loadSelectedWorkflow(selectedWorkflowId);
     } else {
@@ -290,106 +208,231 @@ export function WorkflowsView(props: WorkflowsViewProps): ReactElement {
       });
   }, [impactTargetId]);
 
-  function buildDraftVisualSpec(): WorkflowSpec | null {
-    if (doc?.authoringMode !== "visual") return null;
+  const buildDraftVisualSpec = useCallback((): WorkflowSpec | null => {
+    if (doc?.authoringMode !== "visual") {
+      return null;
+    }
     return {
       schemaVersion: "1.0",
       skillName: doc.asset.skillName,
       description:
         editDescription.trim() ||
-        `Portable multi-stage composite workflow (${doc.asset.skillName}).`,
+        `多步骤组合工作流（${doc.asset.skillName}），按顺序串联子技能并完成阶段交付。`,
       portableDependencies: editSlots,
       stages: editStages,
       generatedSkillMdSha256: generatedSha,
     };
+  }, [doc, editDescription, editSlots, editStages, generatedSha]);
+
+  const syncPreviewFromDraft = useCallback(
+    async (options: { readonly openConflictModal: boolean }): Promise<void> => {
+      if (!selectedWorkflowId || !doc) {
+        return;
+      }
+      const draftSpec = buildDraftVisualSpec();
+      const resp = await window.skillStudio.invoke<WorkflowCompilePreviewView>(
+        "workflow:previewCompiled",
+        {
+          assetId: selectedWorkflowId,
+          ...(draftSpec ? { spec: draftSpec } : {}),
+        },
+      );
+      if (resp.ok && resp.data) {
+        setPreview(resp.data);
+        if (
+          options.openConflictModal &&
+          resp.data.hasExternalConflict &&
+          resp.data.conflictPlanDigest
+        ) {
+          setConflictModal({
+            assetId: selectedWorkflowId,
+            diffText: resp.data.diffText,
+            planDigest: resp.data.conflictPlanDigest,
+          });
+        }
+      } else if (options.openConflictModal) {
+        setErrorMessage(resp.error?.message ?? "刷新预览失败");
+      }
+    },
+    [buildDraftVisualSpec, doc, selectedWorkflowId],
+  );
+
+  async function handleSwitchTab(nextTab: WorkflowWorkspaceTab): Promise<void> {
+    setActiveTab(nextTab);
+    if (nextTab === "preview" && doc?.authoringMode === "visual") {
+      await syncPreviewFromDraft({ openConflictModal: false });
+    }
   }
 
-  async function handleCreateWorkflow(e: FormEvent): Promise<void> {
-    e.preventDefault();
+  async function handleCreateWorkflow(input: {
+    readonly skillName: string;
+    readonly authoringMode: "visual" | "handwritten";
+    readonly description: string;
+  }): Promise<void> {
+    setCreateModalError(null);
     setErrorMessage(null);
     setStatusMessage(null);
-    const resp = await window.skillStudio.invoke<{ asset: AssetManifestEntry }>(
-      "asset:createNative",
-      {
-        skillName: newName.trim(),
-        kind: "composite",
-        authoringMode: newMode,
-        ...(newDesc.trim() ? { description: newDesc.trim() } : {}),
-      },
-    );
-    if (!resp.ok || !resp.data) {
-      setErrorMessage(resp.error?.message ?? "新建组合工作流失败");
-      return;
+    setCreatingWorkflow(true);
+    try {
+      const resp = await window.skillStudio.invoke<{ asset: AssetManifestEntry }>(
+        "asset:createNative",
+        {
+          skillName: input.skillName,
+          kind: "composite",
+          authoringMode: input.authoringMode,
+          ...(input.description ? { description: input.description } : {}),
+        },
+      );
+      if (!resp.ok || !resp.data) {
+        setCreateModalError(resp.error?.message ?? "新建组合工作流失败");
+        return;
+      }
+      const createdId = resp.data.asset.assetId;
+      setCreateModalOpen(false);
+      setActiveTab("canvas");
+      setStatusMessage(`已创建组合工作流 "${resp.data.asset.skillName}"`);
+      await loadAssets();
+      setSelectedWorkflowId(createdId);
+      await onDataMutated();
+    } finally {
+      setCreatingWorkflow(false);
     }
-    const createdId = resp.data.asset.assetId;
-    setNewName("");
-    setNewDesc("");
-    setStatusMessage(`已创建组合工作流 "${resp.data.asset.skillName}"`);
-    await loadAssets();
-    setSelectedWorkflowId(createdId);
-    await onDataMutated();
   }
 
-  function handleAddPortableSlot(): void {
-    const key = slotKeyInput.trim();
-    const skill = slotSkillInput.trim();
-    const hint = slotHintInput.trim();
-    if (!key || !skill) return;
-    if (editSlots.some((s) => s.slotKey === key)) {
-      setErrorMessage(`依赖槽位 "${key}" 已存在`);
-      return;
+  function handleQuickAddLibraryAsset(asset: AssetManifestEntry): string {
+    setErrorMessage(null);
+    const existingBoundSlot = editSlots.find((slot) => {
+      if (pendingBindings[slot.slotKey] === asset.assetId) {
+        return true;
+      }
+      const persisted = dagReport?.slotResolutions.find((r) => r.slotKey === slot.slotKey);
+      return persisted?.resolvedAssetId === asset.assetId;
+    });
+    if (existingBoundSlot) {
+      return existingBoundSlot.slotKey;
+    }
+
+    const slotKey = generateUniqueSlotKey(asset.skillName, editSlots);
+    setEditSlots((prev) => [...prev, { slotKey, skillName: asset.skillName }]);
+    setPendingBindings((prev) => ({
+      ...prev,
+      [slotKey]: asset.assetId,
+    }));
+    setSelectedCandidateBySlot((prev) => ({
+      ...prev,
+      [slotKey]: asset.assetId,
+    }));
+    return slotKey;
+  }
+
+  function handleManualAddUncollectedSkill(input: {
+    readonly skillName: string;
+    readonly sourceHint?: string;
+  }): boolean {
+    const normalizedName = input.skillName.trim();
+    if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(normalizedName) || normalizedName.length > 64) {
+      setErrorMessage("技能英文名称仅支持 1–64 位小写字母、数字和单短横线（如 code-reviewer）");
+      return false;
     }
     setErrorMessage(null);
-    setEditSlots([
-      ...editSlots,
+    const slotKey = generateUniqueSlotKey(normalizedName, editSlots);
+    setEditSlots((prev) => [
+      ...prev,
       {
-        slotKey: key,
-        skillName: skill,
-        ...(hint ? { sourceHint: hint } : {}),
+        slotKey,
+        skillName: normalizedName,
+        ...(input.sourceHint ? { sourceHint: input.sourceHint } : {}),
       },
     ]);
-    setSlotKeyInput("");
-    setSlotSkillInput("");
-    setSlotHintInput("");
+    return true;
   }
 
-  function handleRemovePortableSlot(slotKey: string): void {
-    setEditSlots(editSlots.filter((s) => s.slotKey !== slotKey));
-    setEditStages(
-      editStages.map((stg) => {
-        if (stg.dependencySlotKey !== slotKey) return stg;
-        const { dependencySlotKey: _removed, ...rest } = stg;
+  function handleRemoveSlot(slotKey: string): void {
+    setEditSlots((prev) => prev.filter((slot) => slot.slotKey !== slotKey));
+    setEditStages((prev) =>
+      prev.map((stage) => {
+        if (stage.dependencySlotKey !== slotKey) {
+          return stage;
+        }
+        const { dependencySlotKey: _removed, ...rest } = stage;
         return rest;
       }),
     );
-  }
-
-  async function handlePreviewDraft(): Promise<void> {
-    if (!selectedWorkflowId) return;
-    const draftSpec = buildDraftVisualSpec();
-    const resp = await window.skillStudio.invoke<WorkflowCompilePreviewView>(
-      "workflow:previewCompiled",
-      {
-        assetId: selectedWorkflowId,
-        ...(draftSpec ? { spec: draftSpec } : {}),
-      },
-    );
-    if (resp.ok && resp.data) {
-      setPreview(resp.data);
-      if (resp.data.hasExternalConflict && resp.data.conflictPlanDigest) {
-        setConflictModal({
-          assetId: selectedWorkflowId,
-          diffText: resp.data.diffText,
-          planDigest: resp.data.conflictPlanDigest,
-        });
+    setPendingBindings((prev) => {
+      if (!(slotKey in prev)) {
+        return prev;
       }
-    } else {
-      setErrorMessage(resp.error?.message ?? "生成编译预览失败");
+      const next = { ...prev };
+      delete next[slotKey];
+      return next;
+    });
+    if (selection.kind === "handwritten-slot" && selection.slotKey === slotKey) {
+      setSelection({ kind: "handwritten-root" });
     }
   }
 
+  const handleInsertStageAt = useCallback((insertIndex: number) => {
+    setEditStages((prev) => {
+      const { stages: nextStages, insertedStage } = insertStageAt(prev, insertIndex);
+      setSelection({ kind: "stage", stageId: insertedStage.stageId });
+      return nextStages;
+    });
+  }, []);
+
+  const handleReorderStage = useCallback((fromIdx: number, toIdx: number) => {
+    setEditStages((prev) => moveStage(prev, fromIdx, toIdx));
+  }, []);
+
+  function handleUpdateStageAt(stageIndex: number, patch: Partial<WorkflowStage>): void {
+    setEditStages((prev) => {
+      const next = prev.map((stage, idx) => {
+        if (idx !== stageIndex) {
+          return stage;
+        }
+        return {
+          stageId: patch.stageId ?? stage.stageId,
+          order: stage.order,
+          title: patch.title ?? stage.title,
+          ...(patch.dependencySlotKey !== undefined
+            ? patch.dependencySlotKey
+              ? { dependencySlotKey: patch.dependencySlotKey }
+              : {}
+            : stage.dependencySlotKey
+              ? { dependencySlotKey: stage.dependencySlotKey }
+              : {}),
+          goal: patch.goal ?? stage.goal,
+          inputs: patch.inputs ?? stage.inputs,
+          outputs: patch.outputs ?? stage.outputs,
+          requiresHumanConfirmation:
+            patch.requiresHumanConfirmation ?? stage.requiresHumanConfirmation,
+          stopConditions: patch.stopConditions ?? stage.stopConditions,
+        };
+      });
+      return renumberStages(next);
+    });
+  }
+
+  function handleQuickPickAssetForStage(stageIndex: number, asset: AssetManifestEntry): void {
+    const slotKey = handleQuickAddLibraryAsset(asset);
+    handleUpdateStageAt(stageIndex, { dependencySlotKey: slotKey });
+  }
+
+  function handleDeleteStage(stageIndex: number): void {
+    if (editStages.length <= 1) {
+      return;
+    }
+    const next = renumberStages(editStages.filter((_, idx) => idx !== stageIndex));
+    setEditStages(next);
+    const fallbackStage = next[Math.min(stageIndex, next.length - 1)];
+    setSelection(
+      fallbackStage ? { kind: "stage", stageId: fallbackStage.stageId } : { kind: "trigger" },
+    );
+  }
+
   async function handleSaveWorkflow(): Promise<void> {
-    if (!selectedWorkflowId || !doc) return;
+    if (!selectedWorkflowId || !doc) {
+      return;
+    }
     setErrorMessage(null);
     setStatusMessage(null);
 
@@ -406,9 +449,9 @@ export function WorkflowsView(props: WorkflowsViewProps): ReactElement {
             compileSkillMd: false,
           };
 
-    const resp = await window.skillStudio.invoke("workflow:saveSpec", payload);
-    if (!resp.ok) {
-      const details = resp.error?.details;
+    const saveResp = await window.skillStudio.invoke("workflow:saveSpec", payload);
+    if (!saveResp.ok) {
+      const details = saveResp.error?.details;
       if (
         details?.reason === "EXTERNAL_SKILL_MD_MODIFIED" &&
         typeof details.diffText === "string" &&
@@ -419,27 +462,62 @@ export function WorkflowsView(props: WorkflowsViewProps): ReactElement {
           diffText: details.diffText,
           planDigest: details.planDigest,
         });
-        setErrorMessage(resp.error?.message ?? "检测到外部手改冲突，已暂停覆盖");
+        setErrorMessage(saveResp.error?.message ?? "检测到外部手改冲突，已暂停覆盖");
         return;
       }
-      setErrorMessage(resp.error?.message ?? "保存工作流失败");
+      setErrorMessage(saveResp.error?.message ?? "保存工作流失败");
+      return;
+    }
+
+    // Automatically chain explicit bindings chosen from the Skill Library picker
+    const activeSlotKeys = new Set(editSlots.map((slot) => slot.slotKey));
+    let bindError: string | null = null;
+    for (const [slotKey, targetAssetId] of Object.entries(pendingBindings)) {
+      if (!activeSlotKeys.has(slotKey)) {
+        continue;
+      }
+      const bindResp = await window.skillStudio.invoke("workflow:bindDependency", {
+        workflowAssetId: selectedWorkflowId,
+        slotKey,
+        targetAssetId,
+      });
+      if (!bindResp.ok && !bindError) {
+        bindError = bindResp.error?.message ?? "自动关联已选子技能版本失败";
+      }
+    }
+
+    setPendingBindings({});
+    await loadSelectedWorkflow(selectedWorkflowId, { preserveSelection: true });
+    await onDataMutated();
+
+    if (impactTargetId) {
+      const imp = await window.skillStudio.invoke<WorkflowImpactReportView>("workflow:getImpact", {
+        assetId: impactTargetId,
+      });
+      if (imp.ok && imp.data) {
+        setImpactReport(imp.data);
+      }
+    }
+
+    if (bindError) {
+      setErrorMessage(bindError);
       return;
     }
 
     setStatusMessage(
       doc.authoringMode === "visual"
-        ? `已保存可视化编排配置并重新编译标准 SKILL.md：${doc.asset.skillName}`
-        : `已保存手写模式依赖清单（原样保留 SKILL.md）：${doc.asset.skillName}`,
+        ? `已保存分步编排并编译标准 SKILL.md：${doc.asset.skillName}`
+        : `已保存依赖配置（SKILL.md 原文保持不变）：${doc.asset.skillName}`,
     );
-    await loadSelectedWorkflow(selectedWorkflowId);
-    await onDataMutated();
   }
 
-  async function handleBindSlot(slotKey: string): Promise<void> {
-    if (!selectedWorkflowId) return;
+  async function handleConfirmBindSlot(slotKey: string): Promise<void> {
+    if (!selectedWorkflowId) {
+      return;
+    }
     const targetAssetId = selectedCandidateBySlot[slotKey];
     if (!targetAssetId) {
-      setErrorMessage(`请先为槽位 "${slotKey}" 选择要绑定的本地候选资产`);
+      setErrorMessage("请先在下拉列表中选择要使用的技能版本");
       return;
     }
     setErrorMessage(null);
@@ -450,23 +528,27 @@ export function WorkflowsView(props: WorkflowsViewProps): ReactElement {
       targetAssetId,
     });
     if (!resp.ok) {
-      setErrorMessage(resp.error?.message ?? "显式绑定依赖失败");
+      setErrorMessage(resp.error?.message ?? "绑定所选技能版本失败");
       return;
     }
-    setStatusMessage(`已将依赖槽位 "${slotKey}" 显式绑定至资产 ${targetAssetId}`);
-    await loadSelectedWorkflow(selectedWorkflowId);
+    setStatusMessage("已确认并绑定所选子技能版本");
+    await loadSelectedWorkflow(selectedWorkflowId, { preserveSelection: true });
     if (impactTargetId) {
       const imp = await window.skillStudio.invoke<WorkflowImpactReportView>("workflow:getImpact", {
         assetId: impactTargetId,
       });
-      if (imp.ok && imp.data) setImpactReport(imp.data);
+      if (imp.ok && imp.data) {
+        setImpactReport(imp.data);
+      }
     }
   }
 
   async function handleResolveConflict(
     resolution: "adopt-external-handwritten" | "regenerate-from-spec",
   ): Promise<void> {
-    if (!conflictModal) return;
+    if (!conflictModal) {
+      return;
+    }
     setErrorMessage(null);
     setStatusMessage(null);
     const draftSpec = buildDraftVisualSpec();
@@ -480,13 +562,15 @@ export function WorkflowsView(props: WorkflowsViewProps): ReactElement {
       setErrorMessage(resp.error?.message ?? "裁决外部修改冲突失败");
       return;
     }
+    const resolvedAssetId = conflictModal.assetId;
     setConflictModal(null);
     setStatusMessage(
       resolution === "regenerate-from-spec"
-        ? "已确认按可视化配置重新生成 SKILL.md 并同步摘要"
-        : "已采纳外部编辑器修改并切换为手写权威模式",
+        ? "已确认按分步编排重新生成 SKILL.md 并同步摘要"
+        : "已采纳外部编辑器修改并切换为手写文档模式",
     );
-    await loadSelectedWorkflow(conflictModal.assetId);
+    await loadAssets();
+    await loadSelectedWorkflow(resolvedAssetId);
     await onDataMutated();
   }
 
@@ -494,373 +578,264 @@ export function WorkflowsView(props: WorkflowsViewProps): ReactElement {
     return (
       <div className="ag-card">
         <p className="ag-secondary" style={{ margin: 0 }}>
-          尚未激活本地个人资产库，请先在“概览”页创建或关联资产库后再编排组合工作流。
+          尚未打开本地个人技能库，请先在「概览」页创建或关联技能库后再编排组合工作流。
         </p>
       </div>
     );
   }
 
+  const toolbarBadge = deriveToolbarStatusBadge({
+    doc,
+    dagReport,
+    editSlots,
+    pendingBindings,
+    allAssets,
+  });
+
   return (
-    <div className="ag-stack">
+    <div className="ag-wf-workspace">
       {errorMessage ? (
-        <div role="alert" className="ag-banner ag-banner--danger">
+        <div role="alert" className="ag-banner ag-banner--danger" style={{ flexShrink: 0 }}>
           <span>{errorMessage}</span>
         </div>
       ) : null}
 
       {statusMessage ? (
-        <output className="ag-banner ag-banner--success">{statusMessage}</output>
+        <output className="ag-banner ag-banner--success" style={{ flexShrink: 0 }}>
+          {statusMessage}
+        </output>
       ) : null}
 
-      <section aria-label="组合工作流创建与切换" className="ag-card">
-        <h2 className="ag-section-title">新建或选择两层组合工作流</h2>
-        <form
-          onSubmit={(e) => void handleCreateWorkflow(e)}
-          className="ag-row"
-          style={{ alignItems: "center" }}
-        >
-          <input
-            aria-label="新工作流名称"
-            placeholder="工作流名称 (如 feature-spec-flow)"
-            value={newName}
-            onChange={(e) => setNewName(e.target.value)}
-            className="ag-input ag-mono"
-            style={{ width: 220 }}
-          />
-          <StudioSelect<"visual" | "handwritten">
-            aria-label="工作流创作模式"
-            value={newMode}
-            onValueChange={setNewMode}
-            options={[
-              { value: "visual", label: "可视化模式 (visual)" },
-              { value: "handwritten", label: "手写模式 (handwritten)" },
-            ]}
-          />
-          <input
-            aria-label="新工作流描述"
-            placeholder="标准 Skill 触发与编排目标描述（建议 >= 20 字符）"
-            value={newDesc}
-            onChange={(e) => setNewDesc(e.target.value)}
-            className="ag-input"
-            style={{ flex: 1, minWidth: 240 }}
-          />
-          <button type="submit" disabled={!newName.trim()} className="ag-btn ag-btn--primary">
-            <StudioIcon name="plus" size={14} />
-            <span>新建组合工作流</span>
-          </button>
-        </form>
-
-        {compositeWorkflows.length > 0 ? (
-          <div className="ag-row-between" style={{ paddingTop: 4 }}>
-            <div className="ag-row">
-              <span className="ag-field__label">当前编辑工作流:</span>
+      {/* Top Slim Toolbar */}
+      <section aria-label="工作流工具栏" className="ag-wf-toolbar">
+        <div className="ag-wf-toolbar__group">
+          {compositeWorkflows.length > 0 ? (
+            <div className="ag-wf-switcher-wrap">
               <StudioSelect
-                aria-label="选择当前组合工作流"
+                aria-label="选择当前工作流"
                 mono
                 value={selectedWorkflowId ?? ""}
                 onValueChange={(next) => setSelectedWorkflowId(next as AssetId)}
                 options={compositeWorkflows.map((wf) => ({
                   value: wf.assetId,
-                  label: `${wf.skillName} (${wf.authoringMode === "visual" ? "可视化编排" : "手写文档"})`,
+                  label: `${wf.skillName}（${wf.authoringMode === "handwritten" ? AUTHORING_MODE_LABELS.handwritten : AUTHORING_MODE_LABELS.visual}）`,
                 }))}
               />
             </div>
+          ) : null}
 
-            {selectedWorkflowId ? (
+          <button
+            type="button"
+            aria-label="+ 新建工作流"
+            onClick={() => {
+              setCreateModalError(null);
+              setCreateModalOpen(true);
+            }}
+            className="ag-btn ag-btn--soft"
+          >
+            <StudioIcon name="plus" size={14} />
+            <span>新建工作流</span>
+          </button>
+
+          {toolbarBadge ? (
+            <StatusBadge tone={toolbarBadge.tone}>{toolbarBadge.label}</StatusBadge>
+          ) : null}
+        </div>
+
+        <div className="ag-wf-toolbar__group">
+          {doc ? (
+            <>
               <button
                 type="button"
-                onClick={() => onNavigateToAgents(selectedWorkflowId)}
-                className="ag-btn ag-btn--soft"
+                onClick={() => onNavigateToAgents(doc.asset.assetId)}
+                className="ag-btn"
               >
-                前往应用工具整套去重启用
+                <StudioIcon name="agents" size={14} />
+                <span>前往应用工具开启</span>
               </button>
-            ) : null}
-          </div>
-        ) : (
-          <p className="ag-muted" style={{ margin: 0 }}>
-            当前资产库尚未创建组合工作流。
-          </p>
-        )}
-      </section>
-
-      {doc ? (
-        <section aria-label="工作流编排与依赖绑定面板" className="ag-card">
-          <div className="ag-section-header">
-            <div>
-              <div className="ag-row">
-                <h2 className="ag-section-title">
-                  工作流编排：<code>{doc.asset.skillName}</code>
-                </h2>
-                <StatusBadge tone={doc.authoringMode === "visual" ? "primary" : "accent"}>
-                  {doc.authoringMode === "visual"
-                    ? "可视化模式 · workflow.spec.json 权威"
-                    : "手写模式 · SKILL.md 权威"}
-                </StatusBadge>
-              </div>
-              {dagReport ? (
-                <div className="ag-row" style={{ marginTop: 6 }}>
-                  <span className="ag-muted">组合嵌套层级：</span>
-                  <StatusBadge tone="primary" mono>
-                    {dagReport.compositeLayer} / 2 层
-                  </StatusBadge>
-                  <span className="ag-muted">（普通非组合 Skill 计 0 层） · DAG 校验：</span>
-                  <StatusBadge tone={dagReport.valid ? "success" : "danger"}>
-                    {dagReport.valid ? "通过（无环路 · 绑定完整）" : "待完善或存在冲突"}
-                  </StatusBadge>
-                </div>
-              ) : null}
-            </div>
-
-            <div className="ag-row">
-              {doc.authoringMode === "visual" ? (
-                <button type="button" onClick={() => void handlePreviewDraft()} className="ag-btn">
-                  刷新编译预览
-                </button>
-              ) : null}
               <button
                 type="button"
                 onClick={() => void handleSaveWorkflow()}
-                className="ag-btn ag-btn--accent"
+                className="ag-btn ag-btn--primary"
               >
-                {doc.authoringMode === "visual" ? "保存并编译工作流" : "保存手写依赖清单"}
+                <span>{doc.authoringMode === "visual" ? "保存并编译工作流" : "保存依赖配置"}</span>
               </button>
-            </div>
-          </div>
-
-          {doc.hasExternalSkillMdDrift && preview?.conflictPlanDigest ? (
-            <div role="alert" className="ag-banner ag-banner--warning">
-              <span>
-                检测到外部编辑器已修改 <code>SKILL.md</code>（磁盘 SHA-256
-                漂移），系统已自动暂停覆盖。
-              </span>
-              <button
-                type="button"
-                onClick={() => {
-                  const conflictPlanDigest = preview.conflictPlanDigest;
-                  if (!conflictPlanDigest) return;
-                  setConflictModal({
-                    assetId: doc.asset.assetId,
-                    diffText: preview.diffText,
-                    planDigest: conflictPlanDigest,
-                  });
-                }}
-                className="ag-btn ag-btn--sm"
-              >
-                查看差异并裁决冲突
-              </button>
-            </div>
-          ) : null}
-
-          <div className="ag-subcard">
-            <strong style={{ fontSize: 13.5 }}>
-              可移植依赖槽位声明与本机资产显式绑定（多同名候选禁止静默自动绑定）
-            </strong>
-
-            <div className="ag-row">
-              <input
-                aria-label="新增槽位标识"
-                placeholder="槽位 slotKey (如 review)"
-                value={slotKeyInput}
-                onChange={(e) => setSlotKeyInput(e.target.value)}
-                className="ag-input ag-mono"
-                style={{ width: 170 }}
-              />
-              <input
-                aria-label="期望依赖 Skill 名称"
-                placeholder="依赖 skillName (如 code-reviewer)"
-                value={slotSkillInput}
-                onChange={(e) => setSlotSkillInput(e.target.value)}
-                className="ag-input ag-mono"
-                style={{ width: 220 }}
-              />
-              <input
-                aria-label="可移植来源提示"
-                placeholder="可选来源提示 URL (如 https://github.com/...)"
-                value={slotHintInput}
-                onChange={(e) => setSlotHintInput(e.target.value)}
-                className="ag-input ag-mono"
-                style={{ flex: 1, minWidth: 200 }}
-              />
-              <button
-                type="button"
-                disabled={!slotKeyInput.trim() || !slotSkillInput.trim()}
-                onClick={handleAddPortableSlot}
-                className="ag-btn"
-              >
-                + 添加依赖槽位
-              </button>
-            </div>
-
-            {editSlots.length === 0 ? (
-              <div className="ag-muted">当前尚未声明外部依赖槽位。</div>
-            ) : (
-              <div className="ag-stack-sm">
-                {editSlots.map((slot) => {
-                  const persistedRes =
-                    dagReport?.slotResolutions.find((r) => r.slotKey === slot.slotKey) ?? null;
-                  const matchingCandidates = allAssets.filter(
-                    (a) => a.skillName === slot.skillName,
-                  );
-                  return (
-                    <section
-                      key={slot.slotKey}
-                      aria-label={`依赖槽位行 ${slot.slotKey}`}
-                      className="ag-subcard"
-                    >
-                      <div className="ag-row-between">
-                        <div>
-                          <div>
-                            <strong className="ag-mono">{slot.slotKey}</strong> → 期望 Skill:{" "}
-                            <code>{slot.skillName}</code>
-                          </div>
-                          <div className="ag-row" style={{ marginTop: 4 }}>
-                            {persistedRes ? (
-                              <StatusBadge tone={SLOT_STATUS_TONES[persistedRes.status]}>
-                                状态：{SLOT_STATUS_LABELS[persistedRes.status]}
-                              </StatusBadge>
-                            ) : (
-                              <StatusBadge tone="neutral">
-                                状态：草稿未保存（请先点击保存工作流后再绑定）
-                              </StatusBadge>
-                            )}
-                            {persistedRes?.resolvedAssetId ? (
-                              <span className="ag-muted">已匹配就绪</span>
-                            ) : null}
-                          </div>
-                        </div>
-
-                        <div className="ag-row">
-                          {matchingCandidates.length > 0 && persistedRes ? (
-                            <>
-                              <StudioSelect
-                                aria-label={`绑定候选资产 ${slot.slotKey}`}
-                                mono
-                                value={
-                                  selectedCandidateBySlot[slot.slotKey] ??
-                                  matchingCandidates[0]?.assetId ??
-                                  ""
-                                }
-                                onValueChange={(next) =>
-                                  setSelectedCandidateBySlot((prev) => ({
-                                    ...prev,
-                                    [slot.slotKey]: next as AssetId,
-                                  }))
-                                }
-                                options={matchingCandidates.map((cand) => ({
-                                  value: cand.assetId,
-                                  label: `${cand.skillName} (${cand.kind} · ${cand.sourceRef})`,
-                                }))}
-                              />
-                              <button
-                                type="button"
-                                onClick={() => void handleBindSlot(slot.slotKey)}
-                                className="ag-btn ag-btn--sm ag-btn--primary"
-                              >
-                                显式绑定槽位 {slot.slotKey}
-                              </button>
-                            </>
-                          ) : null}
-                          <button
-                            type="button"
-                            onClick={() => handleRemovePortableSlot(slot.slotKey)}
-                            className="ag-btn ag-btn--sm"
-                          >
-                            移除槽位
-                          </button>
-                        </div>
-                      </div>
-                    </section>
-                  );
-                })}
-              </div>
-            )}
-          </div>
-
-          {doc.authoringMode === "visual" ? (
-            <>
-              <label className="ag-field">
-                <span className="ag-field__label">工作流标准描述 (Frontmatter description)</span>
-                <input
-                  aria-label="编辑工作流描述"
-                  value={editDescription}
-                  onChange={(e) => setEditDescription(e.target.value)}
-                  className="ag-input"
-                />
-              </label>
-
-              <WorkflowStageBuilder
-                stages={editStages}
-                slots={editSlots}
-                onChange={setEditStages}
-              />
-
-              <section aria-label="标准 SKILL.md 编译预览" className="ag-stack-sm">
-                <strong style={{ fontSize: 13.5 }}>标准可移植 SKILL.md 实时预览</strong>
-                <pre className="ag-code-block">
-                  {preview?.compiledMarkdown ?? doc.skillMdContent}
-                </pre>
-              </section>
             </>
-          ) : (
-            <div className="ag-banner ag-banner--neutral">
-              <span>
-                当前工作流处于手写模式（handwritten），平台永不自动覆盖 <code>SKILL.md</code>
-                ；如需编辑正文请前往“技能库”内置 Markdown 编辑器或外部编辑器。
-              </span>
-            </div>
-          )}
-          <TechnicalDetailsDisclosure
-            items={[
-              { label: "工作流编号", value: doc.asset.assetId },
-              { label: "源码文件夹", value: doc.sourceDir },
-              { label: "SKILL.md 摘要", value: doc.diskSkillMdSha256 },
-            ]}
-          />
-        </section>
-      ) : null}
+          ) : null}
+        </div>
+      </section>
 
-      <section aria-label="底层资产工作流影响树" className="ag-card">
-        <h2 className="ag-section-title">直接与间接工作流引用影响分析</h2>
-        <div className="ag-row">
-          <span className="ag-field__label">选择底层资产或子工作流:</span>
-          <StudioSelect
-            aria-label="选择资产查看工作流影响树"
-            mono
-            value={impactTargetId}
-            onValueChange={(next) => setImpactTargetId(next as AssetId | "")}
-            options={[
-              { value: "", label: "（请选择资产查看引用方）" },
-              ...allAssets.map((a) => ({
-                value: a.assetId,
-                label: `${a.skillName} (${a.kind})`,
-              })),
-            ]}
-          />
+      {/* Top Mode Switch Tabs */}
+      <div className="ag-wf-tabbar">
+        <div role="tablist" aria-label="工作流视图切换" className="ag-tabs">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === "canvas"}
+            onClick={() => void handleSwitchTab("canvas")}
+            className={`ag-tab${activeTab === "canvas" ? " ag-tab--active" : ""}`}
+          >
+            画布编排
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === "preview"}
+            disabled={!doc}
+            onClick={() => void handleSwitchTab("preview")}
+            className={`ag-tab${activeTab === "preview" ? " ag-tab--active" : ""}`}
+          >
+            SKILL.md 预览
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === "impact"}
+            onClick={() => void handleSwitchTab("impact")}
+            className={`ag-tab${activeTab === "impact" ? " ag-tab--active" : ""}`}
+          >
+            引用影响
+          </button>
         </div>
 
-        {impactReport ? (
-          <div className="ag-grid-2">
-            <div className="ag-subcard">
-              <strong>直接引用工作流（{impactReport.directReferrers.length} 项）</strong>
-              <div className="ag-secondary ag-mono" style={{ fontSize: 12 }}>
-                {impactReport.directReferrers
-                  .map((r) => `${r.workflowSkillName} [槽位: ${r.slotKey}]`)
-                  .join("、") || "无"}
-              </div>
-            </div>
-            <div className="ag-subcard">
-              <strong>间接引用工作流（{impactReport.indirectReferrers.length} 项）</strong>
-              <div className="ag-secondary ag-mono" style={{ fontSize: 12 }}>
-                {impactReport.indirectReferrers
-                  .map(
-                    (r) => `${r.workflowSkillName} [经由 ${r.viaWorkflowSkillName ?? "子工作流"}]`,
-                  )
-                  .join("、") || "无"}
-              </div>
-            </div>
+        {doc?.hasExternalSkillMdDrift && preview?.conflictPlanDigest ? (
+          <div className="ag-row" style={{ gap: 8 }}>
+            <span style={{ fontSize: 12, color: "var(--ag-warning)" }}>
+              磁盘上的 <code>SKILL.md</code> 已被外部修改
+            </span>
+            <button
+              type="button"
+              onClick={() => {
+                if (!preview.conflictPlanDigest) {
+                  return;
+                }
+                setConflictModal({
+                  assetId: doc.asset.assetId,
+                  diffText: preview.diffText,
+                  planDigest: preview.conflictPlanDigest,
+                });
+              }}
+              className="ag-btn ag-btn--sm"
+            >
+              查看差异并裁决冲突
+            </button>
           </div>
         ) : null}
-      </section>
+      </div>
+
+      {/* Main Content Area by Active Tab */}
+      {activeTab === "impact" ? (
+        <WorkflowImpactTab
+          allAssets={allAssets}
+          impactTargetId={impactTargetId}
+          impactReport={impactReport}
+          onChangeTargetId={setImpactTargetId}
+        />
+      ) : !doc ? (
+        <div className="ag-wf-empty-stage">
+          <div className="ag-wf-empty-stage__inner">
+            <StudioIcon name="workflows" size={28} />
+            <h2 className="ag-section-title" style={{ margin: 0 }}>
+              还没有组合工作流
+            </h2>
+            <p className="ag-secondary" style={{ margin: 0 }}>
+              将多个常用技能按步骤串联为一套标准协作流程，在节点画布中直观编排并一键整套开启。
+            </p>
+            <button
+              type="button"
+              aria-label="+ 新建第一个工作流"
+              onClick={() => {
+                setCreateModalError(null);
+                setCreateModalOpen(true);
+              }}
+              className="ag-btn ag-btn--primary"
+            >
+              <StudioIcon name="plus" size={14} />
+              <span>新建第一个工作流</span>
+            </button>
+          </div>
+        </div>
+      ) : activeTab === "preview" ? (
+        <WorkflowPreviewTab
+          authoringMode={doc.authoringMode}
+          markdownContent={preview?.compiledMarkdown ?? doc.skillMdContent}
+          hasExternalDrift={doc.hasExternalSkillMdDrift}
+          canOpenConflictModal={Boolean(preview?.conflictPlanDigest)}
+          onRefreshPreview={() => syncPreviewFromDraft({ openConflictModal: true })}
+          onOpenConflictModal={() => {
+            if (!preview?.conflictPlanDigest) {
+              return;
+            }
+            setConflictModal({
+              assetId: doc.asset.assetId,
+              diffText: preview.diffText,
+              planDigest: preview.conflictPlanDigest,
+            });
+          }}
+        />
+      ) : (
+        <div className="ag-wf-split">
+          <WorkflowCanvas
+            key={`${doc.asset.assetId}:${doc.authoringMode}`}
+            workflowId={doc.asset.assetId}
+            skillName={doc.asset.skillName}
+            authoringMode={doc.authoringMode}
+            description={editDescription}
+            stages={editStages}
+            slots={editSlots}
+            dagReport={dagReport}
+            pendingBindings={pendingBindings}
+            allAssets={allAssets}
+            selection={selection}
+            onSelect={setSelection}
+            onInsertStageAt={handleInsertStageAt}
+            onReorderStage={handleReorderStage}
+            {...(onOpenAssetInLibrary
+              ? { onOpenInLibrary: () => onOpenAssetInLibrary(doc.asset.assetId) }
+              : {})}
+          />
+
+          <WorkflowInspectorDrawer
+            doc={doc}
+            dagReport={dagReport}
+            allAssets={allAssets}
+            selection={selection}
+            editDescription={editDescription}
+            editSlots={editSlots}
+            editStages={editStages}
+            pendingBindings={pendingBindings}
+            selectedCandidateBySlot={selectedCandidateBySlot}
+            onChangeDescription={setEditDescription}
+            onQuickAddLibraryAsset={(asset) => {
+              handleQuickAddLibraryAsset(asset);
+            }}
+            onManualAddUncollectedSkill={handleManualAddUncollectedSkill}
+            onRemoveSlot={handleRemoveSlot}
+            onSelectCandidateForSlot={(slotKey, targetAssetId) =>
+              setSelectedCandidateBySlot((prev) => ({
+                ...prev,
+                [slotKey]: targetAssetId,
+              }))
+            }
+            onConfirmBindSlot={handleConfirmBindSlot}
+            onUpdateStageAt={handleUpdateStageAt}
+            onQuickPickAssetForStage={handleQuickPickAssetForStage}
+            onMoveStage={handleReorderStage}
+            onDeleteStage={handleDeleteStage}
+            {...(onOpenAssetInLibrary
+              ? { onOpenInLibrary: () => onOpenAssetInLibrary(doc.asset.assetId) }
+              : {})}
+          />
+        </div>
+      )}
+
+      <WorkflowCreateModal
+        open={createModalOpen}
+        submitting={creatingWorkflow}
+        errorMessage={createModalError}
+        onClose={() => setCreateModalOpen(false)}
+        onCreate={handleCreateWorkflow}
+      />
 
       {conflictModal ? (
         <div
@@ -870,10 +845,10 @@ export function WorkflowsView(props: WorkflowsViewProps): ReactElement {
           className="ag-modal-backdrop"
         >
           <div className="ag-modal ag-modal--lg">
-            <h3 className="ag-modal__title">检测到外部编辑器并发手改冲突（已暂停自动覆盖）</h3>
+            <h3 className="ag-modal__title">检测到外部编辑器修改了 SKILL.md（已暂停自动覆盖）</h3>
             <p className="ag-secondary" style={{ margin: 0 }}>
               磁盘上的 <code>SKILL.md</code>{" "}
-              摘要与上次可视化编译记录不一致。请审阅以下差异并显式选择处置方式：
+              与上次分步编排生成记录不一致。请对比下方差异并选择处理方式：
             </p>
             <div className="ag-diff-file">
               <pre className="ag-diff-pre" style={{ maxHeight: 280, overflowY: "auto" }}>
@@ -896,7 +871,7 @@ export function WorkflowsView(props: WorkflowsViewProps): ReactElement {
                 onClick={() => void handleResolveConflict("regenerate-from-spec")}
                 className="ag-btn ag-btn--warning"
               >
-                按可视化配置重新生成覆盖
+                按分步编排重新生成覆盖
               </button>
             </div>
           </div>
