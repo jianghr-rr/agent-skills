@@ -729,8 +729,13 @@ export function planRemoveAsset(
  */
 export function executeRemoveAsset(
   ctx: StudioEngineContext,
-  input: { assetId: AssetId; planDigest?: string; nowIso?: string },
-): { removed: boolean; plan: RemoveAssetPlan } {
+  input: {
+    assetId: AssetId;
+    planDigest?: string;
+    disableEnablements?: boolean;
+    nowIso?: string;
+  },
+): { removed: boolean; disabledPaths: string[]; plan: RemoveAssetPlan } {
   const library = ctx.resolveEffectiveLibrary({ requireActive: true });
   if (!library) {
     throw new StudioError("NO_ACTIVE_LIBRARY", "当前尚未激活任何个人资产库");
@@ -757,7 +762,7 @@ export function executeRemoveAsset(
       );
     }
 
-    if (currentPlan.blockingEnablements.length > 0) {
+    if (currentPlan.blockingEnablements.length > 0 && !input.disableEnablements) {
       const enableSummary = currentPlan.blockingEnablements
         .map((e) => `${e.hostId}:${e.installPath}`)
         .join(", ");
@@ -786,14 +791,31 @@ export function executeRemoveAsset(
       );
     }
 
+    const disabledPaths: string[] = [];
     if (ctx.dryRun) {
-      return { removed: false, plan: currentPlan };
+      return {
+        removed: false,
+        disabledPaths: input.disableEnablements
+          ? currentPlan.blockingEnablements.map((e) => e.installPath)
+          : [],
+        plan: currentPlan,
+      };
     }
 
     const assetsFile = readLibraryAssetsFile(library.rootPath);
     const entry = assetsFile.assets.find((a) => a.assetId === input.assetId);
     if (!entry) {
       throw new StudioError("NOT_FOUND", `当前资产库中未找到资产: ${input.assetId}`);
+    }
+
+    if (input.disableEnablements && currentPlan.blockingEnablements.length > 0) {
+      for (const item of currentPlan.blockingEnablements) {
+        if (isSymlinkStillOwnedByAsset(ctx, library.rootPath, entry, item.installPath)) {
+          fs.unlinkSync(item.installPath);
+          ctx.sqliteStore.deleteManagedLinkHint(item.installPath);
+          disabledPaths.push(item.installPath);
+        }
+      }
     }
 
     writeLibraryAssetsFile(library.rootPath, {
@@ -841,7 +863,7 @@ export function executeRemoveAsset(
       nowIso,
     });
 
-    return { removed: true, plan: currentPlan };
+    return { removed: true, disabledPaths, plan: currentPlan };
   });
 }
 

@@ -194,7 +194,8 @@ export function App(): ReactElement {
   }
 
   const activeItem = STUDIO_NAV_ITEMS.find((item) => item.id === activeNav) ?? OVERVIEW_NAV_ITEM;
-  const isLibrarySplitView = activeNav === "library" && activeLibrary !== null;
+  const isFillSplitView =
+    (activeNav === "library" || activeNav === "workflows") && activeLibrary !== null;
 
   function renderActiveMainView(): ReactElement {
     if (activeNav === "overview") {
@@ -235,6 +236,7 @@ export function App(): ReactElement {
           activeLibrary={activeLibrary}
           onDataMutated={refreshLibraries}
           onNavigateToAgents={handleNavigateToAgents}
+          onOpenAssetInLibrary={handleOpenAssetInLibrary}
         />
       );
     }
@@ -422,10 +424,10 @@ export function App(): ReactElement {
           </div>
         ) : null}
 
-        <div className={`ag-viewport${isLibrarySplitView ? " ag-viewport--split" : ""}`}>
+        <div className={`ag-viewport${isFillSplitView ? " ag-viewport--split" : ""}`}>
           <section
             data-testid={`view-${activeNav}`}
-            className={`ag-view-section${isLibrarySplitView ? " ag-view-section--fill" : ""}`}
+            className={`ag-view-section${isFillSplitView ? " ag-view-section--fill" : ""}`}
           >
             <Suspense fallback={<div className="ag-muted">正在加载页面...</div>}>
               {renderActiveMainView()}

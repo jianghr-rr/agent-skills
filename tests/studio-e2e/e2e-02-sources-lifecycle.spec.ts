@@ -93,7 +93,7 @@ test.describe("Skill Studio Desktop E2E-02 (Isolated Sandbox)", () => {
       // Select ONLY code-helper (leave unselected-skill unchecked) and collect
       await window.getByLabel("选择收藏 code-helper").check();
       await window
-        .getByRole("region", { name: "按需勾选收藏面板" })
+        .getByRole("region", { name: "已登记来源列表" })
         .getByRole("button", { name: "加入技能库" })
         .click();
       await expect(window.getByText(/已加入 1 项 Skill \[code-helper\]/)).toBeVisible();
@@ -104,15 +104,15 @@ test.describe("Skill Studio Desktop E2E-02 (Isolated Sandbox)", () => {
       expect(fs.readdirSync(sandbox.hostDirs.antigravity)).toHaveLength(0);
       expect(fs.readdirSync(sandbox.hostDirs.agents)).toHaveLength(0);
 
-      // 2. Upstream Source A adds a new skill -> Refresh discoveries -> shows in discoveries without auto-collecting -> unfollow clears discoveries
+      // 2. Upstream Source A adds a new skill -> Refresh discoveries -> shows in unified sources list without auto-collecting -> pause clears discoveries
       sandbox.writeSampleSkill(path.join(sourceADir, "skills"), "fresh-upstream-skill");
       await window.getByRole("button", { name: "刷新新技能" }).click();
-      const discoverySection = window.getByRole("region", { name: "关注来源新发现列表" });
-      await expect(discoverySection).toContainText("fresh-upstream-skill");
+      const sourcesSection = window.getByRole("region", { name: "已登记来源列表" });
+      await expect(sourcesSection).toContainText("fresh-upstream-skill");
       expect(readLibraryAssetsFile(mainLibDir).assets).toHaveLength(1);
 
       await window.getByRole("button", { name: "暂停提醒" }).click();
-      await expect(discoverySection).not.toContainText("fresh-upstream-skill");
+      await expect(sourcesSection).not.toContainText("fresh-upstream-skill");
 
       // 3. Register Source B with same-name `code-helper` -> collect -> both coexist with distinct assetIds
       await window.getByLabel("来源地址").fill(sourceBDir);

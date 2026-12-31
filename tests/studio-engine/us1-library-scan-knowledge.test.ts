@@ -441,4 +441,58 @@ describe("US1 Engine: Library Init/Switch, Read-Only Host Scan & Personal Knowle
       ctx.close();
     }
   });
+
+  it("supports removing an actively enabled asset when disableEnablements is explicitly confirmed", () => {
+    const libDir = sandbox.createTempDir("lib-disable-remove");
+    const ctx = createStudioEngineContext({ env: sandbox.env });
+    try {
+      initLibrary(ctx, { dir: libDir, activate: true });
+      const assetId = createAssetId();
+      const skillDir = sandbox.writeSampleSkill(path.join(libDir, "skills"), "active-removable");
+      const nowIso = new Date().toISOString();
+      const asset: AssetManifestEntry = {
+        assetId,
+        skillName: "active-removable",
+        kind: "native",
+        authoringMode: "handwritten",
+        sourceRef: "skills/active-removable",
+        activeStableSnapshotId: null,
+        updatePolicy: "inherit",
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      };
+      writeLibraryAssetsFile(libDir, {
+        schemaVersion: "1.0",
+        defaultUpdatePolicy: "standard",
+        assets: [asset],
+      });
+
+      // Simulate active managed symlink in Codex
+      const linkPath = path.join(sandbox.hostDirs.codex, "active-removable");
+      fs.symlinkSync(skillDir, linkPath);
+
+      const plan = planRemoveAsset(ctx, { assetId });
+      expect(plan.canRemove).toBe(false);
+      expect(plan.blockingEnablements).toHaveLength(1);
+
+      // Without disableEnablements -> still blocked
+      expect(() => executeRemoveAsset(ctx, { assetId, planDigest: plan.planDigest })).toThrow(
+        /仍处于启用状态/,
+      );
+      expect(fs.lstatSync(linkPath).isSymbolicLink()).toBe(true);
+
+      // With disableEnablements: true -> unlinks symlink and removes asset cleanly
+      const removed = executeRemoveAsset(ctx, {
+        assetId,
+        planDigest: plan.planDigest,
+        disableEnablements: true,
+      });
+      expect(removed.removed).toBe(true);
+      expect(removed.disabledPaths).toEqual([linkPath]);
+      expect(fs.lstatSync(linkPath, { throwIfNoEntry: false })).toBeUndefined();
+      expect(fs.existsSync(skillDir)).toBe(false);
+    } finally {
+      ctx.close();
+    }
+  });
 });

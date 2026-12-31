@@ -200,6 +200,12 @@ test.describe("Skill Studio Desktop E2E-12: Antigravity Theme System & Fixed Spl
         description: "Sample asset for unified select verification.",
         body: "# Alpha Skill\n",
       });
+      createNativeAsset(seedCtx, {
+        skillName: "sample-flow",
+        kind: "composite",
+        authoringMode: "visual",
+        description: "Sample visual workflow for 960x640 split canvas and theme sync check.",
+      });
       initLibrary(seedCtx, { dir: libBDir, name: "次要验证技能库", activate: false });
     } finally {
       seedCtx.close();
@@ -331,14 +337,44 @@ test.describe("Skill Studio Desktop E2E-12: Antigravity Theme System & Fixed Spl
         window.localStorage.removeItem("skill-studio.ui.theme-preference");
       });
 
-      // 6. Empty-value sentinel round-trip: Workflows impact explorer selects asset then resets back to ""
+      // 6. Workflows 960x640 canvas split non-overflow, dark/light theme sync & Impact tab empty-value sentinel round-trip
       await win.getByTestId("nav-workflows").click();
-      const impactTrigger = win.getByRole("combobox", { name: "选择资产查看工作流影响树" });
-      await expect(impactTrigger).toContainText("（请选择资产查看引用方）");
-      await selectStudioOption(win, "选择资产查看工作流影响树", { labelContains: "alpha-skill" });
+      await expect(win.getByTestId("workflow-canvas")).toBeVisible();
+      await expect(win.getByTestId("workflow-inspector")).toBeVisible();
+
+      const wfDarkMetrics = await win.evaluate(() => {
+        const flowEl = document.querySelector(".ag-wf-canvas-shell .react-flow");
+        return {
+          scrollWidth: document.documentElement.scrollWidth,
+          innerWidth: window.innerWidth,
+          windowScrollY: window.scrollY,
+          flowBg: flowEl ? getComputedStyle(flowEl).backgroundColor : "",
+        };
+      });
+      expect(wfDarkMetrics.scrollWidth).toBeLessThanOrEqual(wfDarkMetrics.innerWidth);
+      expect(wfDarkMetrics.windowScrollY).toBe(0);
+      expect(wfDarkMetrics.flowBg).toBe("rgb(14, 16, 21)");
+
+      await win.getByTestId("theme-option-light").click();
+      await expect(win.locator("html")).toHaveAttribute("data-theme", "light");
+      const wfLightBg = await win
+        .locator(".ag-wf-canvas-shell .react-flow")
+        .evaluate((el) => getComputedStyle(el).backgroundColor);
+      expect(wfLightBg).toBe("rgb(246, 248, 251)");
+
+      await win.getByTestId("theme-option-dark").click();
+      await expect(win.locator("html")).toHaveAttribute("data-theme", "dark");
+      await win.evaluate(() => {
+        window.localStorage.removeItem("skill-studio.ui.theme-preference");
+      });
+
+      await win.getByRole("tab", { name: "引用影响" }).click();
+      const impactTrigger = win.getByRole("combobox", { name: "选择技能查看引用影响" });
+      await expect(impactTrigger).toContainText("（请选择技能查看引用方）");
+      await selectStudioOption(win, "选择技能查看引用影响", { labelContains: "alpha-skill" });
       await expect(impactTrigger).toContainText("alpha-skill");
-      await selectStudioOption(win, "选择资产查看工作流影响树", "");
-      await expect(impactTrigger).toContainText("（请选择资产查看引用方）");
+      await selectStudioOption(win, "选择技能查看引用影响", "");
+      await expect(impactTrigger).toContainText("（请选择技能查看引用方）");
     } finally {
       await electronApp.close();
     }

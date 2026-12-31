@@ -855,6 +855,60 @@ export function setSourceFollowed(
 }
 
 /**
+ * Remove a registered source from L1 `sources.json` and clear its cached discoveries.
+ * Never deletes the underlying local directory/repository or already-collected library assets.
+ */
+export function removeSource(
+  ctx: StudioEngineContext,
+  input: { sourceId: SourceId; nowIso?: string },
+): { removed: boolean; source: SourceRecord } {
+  const library = ctx.resolveEffectiveLibrary({ requireActive: true });
+  if (!library) {
+    throw new StudioError("NO_ACTIVE_LIBRARY", "当前尚未激活任何个人资产库");
+  }
+
+  const validId = SourceIdSchema.parse(input.sourceId);
+  const sourcesFile = readSourcesFile(library.rootPath);
+  const target = sourcesFile.sources.find((s) => s.sourceId === validId);
+  if (!target) {
+    throw new StudioError("NOT_FOUND", `当前资产库中未找到来源: ${validId}`);
+  }
+
+  if (ctx.dryRun) {
+    return { removed: false, source: target };
+  }
+
+  const nowIso = input.nowIso ?? new Date().toISOString();
+  return ctx.withWriteLockSync(() => {
+    const latestFile = readSourcesFile(library.rootPath);
+    const remaining = latestFile.sources.filter((s) => s.sourceId !== validId);
+    writeSourcesFile(library.rootPath, {
+      ...latestFile,
+      sources: remaining,
+    });
+
+    const key = discoverySettingKey(library.libraryId);
+    const existingCache = ctx.sqliteStore.getSetting<CachedSourceDiscoveryRecord[]>(key, []);
+    ctx.sqliteStore.setSetting(
+      key,
+      existingCache.filter((item) => item.sourceId !== validId),
+      nowIso,
+    );
+
+    ctx.sqliteStore.appendOperationLog({
+      libraryId: library.libraryId,
+      operation: "source:remove",
+      targetId: validId,
+      status: "ok",
+      summary: `移除来源 "${target.locator}"${target.defaultRef ? ` (${target.defaultRef})` : ""}`,
+      nowIso,
+    });
+
+    return { removed: true, source: target };
+  });
+}
+
+/**
  * List cached uncollected discoveries across currently followed sources in the active library.
  */
 export function listSourceDiscoveries(

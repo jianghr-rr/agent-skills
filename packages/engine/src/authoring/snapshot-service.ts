@@ -436,12 +436,12 @@ export function createNativeAsset(
         {
           stageId: "stage-1",
           order: 1,
-          title: "Initial Stage",
+          title: "初始步骤",
           goal: description,
-          inputs: ["Task context"],
-          outputs: ["Verified result"],
+          inputs: ["当前任务上下文与用户输入"],
+          outputs: ["经确认的阶段产物"],
           requiresHumanConfirmation: true,
-          stopConditions: ["Stop and wait if required user confirmation has not been granted."],
+          stopConditions: ["若尚未获得用户明确确认，则停止推进并等待进一步指示。"],
         },
       ];
       const compiledInitialMd = renderCompiledWorkflowMarkdown(
