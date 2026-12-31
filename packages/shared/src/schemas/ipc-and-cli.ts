@@ -160,6 +160,7 @@ export const IpcAssetPlanRemoveRequestSchema = z.object({
 
 export const IpcAssetExecuteRemoveRequestSchema = PlanDigestGuardSchema.extend({
   assetId: AssetIdSchema,
+  disableEnablements: z.boolean().default(false),
 });
 
 const CollectSelectionShape = {
@@ -329,6 +330,10 @@ export const IpcSourceAddRequestSchema = z.object({
 export const IpcSourceSetFollowedRequestSchema = z.object({
   sourceId: SourceIdSchema,
   followed: z.boolean(),
+});
+
+export const IpcSourceRemoveRequestSchema = z.object({
+  sourceId: SourceIdSchema,
 });
 
 export const IpcSourceRefreshRequestSchema = z

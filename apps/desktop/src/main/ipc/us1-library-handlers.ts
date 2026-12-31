@@ -142,6 +142,7 @@ export function registerUs1LibraryHandlers(router: StudioIpcRouter): void {
     return executeRemoveAsset(ctx, {
       assetId: payload.assetId,
       planDigest: payload.planDigest,
+      disableEnablements: payload.disableEnablements,
     });
   });
 }

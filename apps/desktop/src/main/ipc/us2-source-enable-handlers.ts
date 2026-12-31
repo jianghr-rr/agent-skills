@@ -16,6 +16,7 @@ import {
   planProjectSpecKitSetup,
   refreshSourceDiscoveries,
   registerProject,
+  removeSource,
   saveKeychainGitHubToken,
   setSourceFollowedWithDiscovery,
   unregisterProject,
@@ -36,6 +37,7 @@ import {
   IpcSourceInspectLocatorRequestSchema,
   IpcSourceListDiscoveriesRequestSchema,
   IpcSourceRefreshRequestSchema,
+  IpcSourceRemoveRequestSchema,
   IpcSourceSetFollowedRequestSchema,
 } from "@skill-studio/shared";
 import type { StudioIpcRouter } from "../ipc-router.js";
@@ -104,6 +106,10 @@ export function registerUs2SourceEnableHandlers(router: StudioIpcRouter): void {
       sourceId: payload.sourceId,
       followed: payload.followed,
     });
+  });
+
+  router.register("source:remove", IpcSourceRemoveRequestSchema, (ctx, payload) => {
+    return removeSource(ctx, { sourceId: payload.sourceId });
   });
 
   router.register("source:refresh", IpcSourceRefreshRequestSchema, async (ctx, payload) => {

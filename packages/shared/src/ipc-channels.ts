@@ -30,6 +30,7 @@ export const IPC_CHANNELS = [
   "auth:getGitHubStatus",
   "source:add",
   "source:setFollowed",
+  "source:remove",
   "source:refresh",
   "collect:plan",
   "collect:execute",

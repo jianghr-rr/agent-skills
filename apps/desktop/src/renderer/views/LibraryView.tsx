@@ -262,18 +262,23 @@ export function LibraryView(props: LibraryViewProps): ReactElement {
     setRemovePlan(resp.data);
   }
 
-  async function handleConfirmExecuteRemove(): Promise<void> {
+  async function handleConfirmExecuteRemove(disableEnablements = false): Promise<void> {
     if (!removePlan) return;
     setErrorMessage(null);
     const resp = await window.skillStudio.invoke("asset:executeRemove", {
       assetId: removePlan.assetId,
       planDigest: removePlan.planDigest,
+      disableEnablements,
     });
     if (!resp.ok) {
       setErrorMessage(resp.error?.message ?? "移除技能失败");
       return;
     }
-    setStatusMessage(`已从技能库移除：${removePlan.skillName}`);
+    setStatusMessage(
+      disableEnablements
+        ? `已同步关闭工具启用状态并从技能库移除：${removePlan.skillName}（AI 工具中新开对话后生效）`
+        : `已从技能库移除：${removePlan.skillName}`,
+    );
     setRemovePlan(null);
     setSelectedAssetId(null);
     setSelectedDetail(null);
@@ -752,32 +757,46 @@ export function LibraryView(props: LibraryViewProps): ReactElement {
               从技能库移除确认：<code>{removePlan.skillName}</code>
             </h3>
 
-            {!removePlan.canRemove ? (
+            {removePlan.blockingWorkflows.length > 0 ? (
               <div className="ag-banner ag-banner--danger ag-banner--stack">
-                <strong>当前无法移除（活跃启用或工作流依赖保护阻断）：</strong>
-                {removePlan.blockingEnablements.length > 0 ? (
+                <strong>当前无法移除（仍被组合工作流依赖引用）：</strong>
+                <ul style={{ margin: "4px 0 0", paddingLeft: 18 }}>
+                  {removePlan.blockingWorkflows.map((wf) => (
+                    <li key={`${wf.workflowAssetId}:${wf.slotKey}`}>
+                      仍被组合工作流使用：{wf.workflowSkillName}（请先在「工作流」中解除绑定）
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ) : removePlan.blockingEnablements.length > 0 ? (
+              <div className="ag-stack-sm">
+                <div className="ag-banner ag-banner--danger ag-banner--stack">
+                  <strong>注意：该技能仍在以下 AI 工具中开启</strong>
                   <ul style={{ margin: "4px 0 0", paddingLeft: 18 }}>
                     {removePlan.blockingEnablements.map((item) => (
                       <li key={item.installPath}>
-                        仍在工具中开启：{item.hostId} (<code>{item.installPath}</code>)
+                        {item.hostId} (<code>{item.installPath}</code>)
                       </li>
                     ))}
                   </ul>
-                ) : null}
-                {removePlan.blockingWorkflows.length > 0 ? (
-                  <ul style={{ margin: "4px 0 0", paddingLeft: 18 }}>
-                    {removePlan.blockingWorkflows.map((wf) => (
-                      <li key={`${wf.workflowAssetId}:${wf.slotKey}`}>
-                        仍被组合工作流使用：{wf.workflowSkillName}
-                      </li>
-                    ))}
-                  </ul>
-                ) : null}
+                  <p style={{ margin: "6px 0 0", fontSize: 12.5 }}>
+                    点击「关闭并永久移除」会<strong>同步移除以上工具中的快捷链接</strong>
+                    ，并从技能库永久删除此技能（无法恢复）；AI 工具中
+                    <strong>新开对话或重启后生效</strong>。
+                  </p>
+                </div>
+                <TechnicalDetailsDisclosure
+                  summaryLabel="查看即将清理的文件路径"
+                  items={removePlan.filesToRemove.map((f, idx) => ({
+                    label: `清理项 ${idx + 1}`,
+                    value: f,
+                  }))}
+                />
               </div>
             ) : (
               <div className="ag-subcard">
                 <p className="ag-secondary" style={{ margin: 0 }}>
-                  检查通过（未在任何工具中开启、也未被工作流依赖），确认后将从当前技能库中永久删除此技能。
+                  检查通过（未在任何工具中开启、也未被工作流依赖），确认后将从当前技能库中永久删除此技能且无法恢复。
                 </p>
                 <TechnicalDetailsDisclosure
                   summaryLabel="查看即将清理的文件路径"
@@ -793,14 +812,24 @@ export function LibraryView(props: LibraryViewProps): ReactElement {
               <button type="button" onClick={() => setRemovePlan(null)} className="ag-btn">
                 取消
               </button>
-              {removePlan.canRemove ? (
-                <button
-                  type="button"
-                  onClick={() => void handleConfirmExecuteRemove()}
-                  className="ag-btn ag-btn--danger"
-                >
-                  确认永久移除
-                </button>
+              {removePlan.blockingWorkflows.length === 0 ? (
+                removePlan.blockingEnablements.length > 0 ? (
+                  <button
+                    type="button"
+                    onClick={() => void handleConfirmExecuteRemove(true)}
+                    className="ag-btn ag-btn--danger"
+                  >
+                    关闭并永久移除
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => void handleConfirmExecuteRemove(false)}
+                    className="ag-btn ag-btn--danger"
+                  >
+                    确认永久移除
+                  </button>
+                )
               ) : null}
             </div>
           </div>

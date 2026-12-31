@@ -90,6 +90,16 @@ interface PendingSecurityCollectState {
   readonly plan: CollectPlanResponse;
 }
 
+interface TempPreviewState {
+  readonly locator: string;
+  readonly skills: DiscoveredSourceSkillItem[];
+  readonly selectedSubPaths: string[];
+}
+
+interface UnifiedSourceSkillItem extends DiscoveredSourceSkillItem {
+  readonly alreadyCollected: boolean;
+}
+
 export interface SourcesViewProps {
   readonly activeLibrary: RegisteredLibrary | null;
   readonly onDataMutated: () => Promise<void>;
@@ -108,21 +118,29 @@ export function SourcesView(props: SourcesViewProps): ReactElement {
 
   const [sources, setSources] = useState<SourceRecord[]>([]);
   const [discoveries, setDiscoveries] = useState<SourceDiscoveryItem[]>([]);
+  const [onDemandSkillsBySource, setOnDemandSkillsBySource] = useState<
+    Record<string, UnifiedSourceSkillItem[]>
+  >({});
 
-  const [activeCandidateLocator, setActiveCandidateLocator] = useState<string | null>(null);
-  const [candidateSkills, setCandidateSkills] = useState<DiscoveredSourceSkillItem[]>([]);
-  const [selectedSubPaths, setSelectedSubPaths] = useState<string[]>([]);
+  const [expandedSourceIds, setExpandedSourceIds] = useState<Record<string, boolean>>({});
+  const [selectedBySource, setSelectedBySource] = useState<Record<string, string[]>>({});
+  const [searchQuery, setSearchQuery] = useState("");
+
+  const [tempPreview, setTempPreview] = useState<TempPreviewState | null>(null);
 
   const [pendingRiskCollect, setPendingRiskCollect] = useState<PendingSecurityCollectState | null>(
     null,
   );
   const [ackSecurityRisk, setAckSecurityRisk] = useState(false);
+  const [pendingRemoveSource, setPendingRemoveSource] = useState<SourceRecord | null>(null);
   const [importModalOpen, setImportModalOpen] = useState(false);
 
   const [busy, setBusy] = useState(false);
+  const [loadingSourceId, setLoadingSourceId] = useState<string | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const loadReqSeqRef = useRef(0);
+  const sourceCardRefs = useRef<Record<string, HTMLDivElement | null>>({});
 
   const loadSourcesAndDiscoveries = useCallback(async () => {
     const reqSeq = ++loadReqSeqRef.current;
@@ -186,14 +204,16 @@ export function SourcesView(props: SourcesViewProps): ReactElement {
         ...(defaultRefInput.trim() ? { defaultRef: defaultRefInput.trim() } : {}),
       });
       if (!resp.ok || !resp.data) {
-        setErrorMessage(resp.error?.message ?? "来源识别失败");
+        setErrorMessage(resp.error?.message ?? "来源预览失败");
         return;
       }
-      setActiveCandidateLocator(resp.data.normalizedLocator);
-      setCandidateSkills(resp.data.discoveredSkills);
-      setSelectedSubPaths([]);
+      setTempPreview({
+        locator: resp.data.normalizedLocator,
+        skills: resp.data.discoveredSkills,
+        selectedSubPaths: [],
+      });
       setStatusMessage(
-        `已预览 "${resp.data.normalizedLocator}"：发现 ${resp.data.discoveredSkills.length} 项技能（未保存来源，可直接在下方勾选加入技能库）`,
+        `已预览 "${resp.data.normalizedLocator}"：发现 ${resp.data.discoveredSkills.length} 项技能（未保存来源，可直接勾选加入技能库）`,
       );
     } finally {
       setBusy(false);
@@ -209,6 +229,7 @@ export function SourcesView(props: SourcesViewProps): ReactElement {
     }
     setErrorMessage(null);
     setStatusMessage(null);
+    setTempPreview(null);
     setBusy(true);
     try {
       const resp = await window.skillStudio.invoke<AddSourceResponse>("source:add", {
@@ -220,48 +241,87 @@ export function SourcesView(props: SourcesViewProps): ReactElement {
         setErrorMessage(resp.error?.message ?? "添加来源失败");
         return;
       }
-      setActiveCandidateLocator(resp.data.source.sourceId);
-      setCandidateSkills(resp.data.discoveredSkills);
-      setSelectedSubPaths([]);
+      const addedSource = resp.data.source;
       setLocatorInput("");
       setDefaultRefInput("");
+      setSelectedBySource((prev) => ({ ...prev, [addedSource.sourceId]: [] }));
+      // Auto-expand ONLY the newly added source so the user sees its skills immediately
+      setExpandedSourceIds({ [addedSource.sourceId]: true });
       setStatusMessage(
-        `已添加来源 ${resp.data.source.locator}，发现 ${resp.data.discoveredSkills.length} 项技能，请在下方勾选加入技能库`,
+        `已添加来源 ${addedSource.locator}，发现 ${resp.data.discoveredSkills.length} 项技能，已自动展开供您选择加入`,
       );
       await loadSourcesAndDiscoveries();
       await onDataMutated();
-    } finally {
-      setBusy(false);
-    }
-  }
 
-  async function handleInspectRegisteredSource(source: SourceRecord): Promise<void> {
-    setErrorMessage(null);
-    setBusy(true);
-    try {
-      const resp = await window.skillStudio.invoke<InspectSourceResponse>("source:inspectLocator", {
-        locator: source.locator,
-        ...(source.defaultRef ? { defaultRef: source.defaultRef } : {}),
-        ...(source.rootSubPath ? { rootSubPath: source.rootSubPath } : {}),
+      requestAnimationFrame(() => {
+        sourceCardRefs.current[addedSource.sourceId]?.scrollIntoView({
+          behavior: "smooth",
+          block: "nearest",
+        });
       });
-      if (!resp.ok || !resp.data) {
-        setErrorMessage(resp.error?.message ?? "加载来源技能列表失败");
-        return;
-      }
-      setActiveCandidateLocator(source.sourceId);
-      setCandidateSkills(resp.data.discoveredSkills);
-      setSelectedSubPaths([]);
     } finally {
       setBusy(false);
     }
   }
 
-  function toggleSkillSelection(skillSubPath: string): void {
-    setSelectedSubPaths((prev) =>
-      prev.includes(skillSubPath)
-        ? prev.filter((subPath) => subPath !== skillSubPath)
-        : [...prev, skillSubPath],
-    );
+  async function handleToggleSourceExpand(
+    source: SourceRecord,
+    currentlyExpanded: boolean,
+    hasCachedItems: boolean,
+  ): Promise<void> {
+    const nextExpanded = !currentlyExpanded;
+    setExpandedSourceIds((prev) => ({
+      ...prev,
+      [source.sourceId]: nextExpanded,
+    }));
+
+    // For paused sources (no discovery cache), load skills on demand when expanded
+    if (nextExpanded && !hasCachedItems) {
+      setErrorMessage(null);
+      setLoadingSourceId(source.sourceId);
+      try {
+        const resp = await window.skillStudio.invoke<InspectSourceResponse>(
+          "source:inspectLocator",
+          {
+            locator: source.locator,
+            ...(source.defaultRef ? { defaultRef: source.defaultRef } : {}),
+            ...(source.rootSubPath ? { rootSubPath: source.rootSubPath } : {}),
+          },
+        );
+        if (!resp.ok || !resp.data) {
+          setErrorMessage(resp.error?.message ?? "加载该来源技能列表失败");
+          return;
+        }
+        setOnDemandSkillsBySource((prev) => ({
+          ...prev,
+          [source.sourceId]: resp.data
+            ? resp.data.discoveredSkills.map((s) => ({ ...s, alreadyCollected: false }))
+            : [],
+        }));
+      } finally {
+        setLoadingSourceId(null);
+      }
+    }
+  }
+
+  function toggleSourceSkillSelection(sourceId: string, skillSubPath: string): void {
+    setSelectedBySource((prev) => {
+      const current = prev[sourceId] ?? [];
+      const next = current.includes(skillSubPath)
+        ? current.filter((p) => p !== skillSubPath)
+        : [...current, skillSubPath];
+      return { ...prev, [sourceId]: next };
+    });
+  }
+
+  function toggleTempPreviewSelection(skillSubPath: string): void {
+    setTempPreview((prev) => {
+      if (!prev) return null;
+      const next = prev.selectedSubPaths.includes(skillSubPath)
+        ? prev.selectedSubPaths.filter((p) => p !== skillSubPath)
+        : [...prev.selectedSubPaths, skillSubPath];
+      return { ...prev, selectedSubPaths: next };
+    });
   }
 
   async function runCollectFlow(
@@ -282,7 +342,7 @@ export function SourcesView(props: SourcesViewProps): ReactElement {
         acknowledgeSecurityRisks,
       });
       if (!planResp.ok || !planResp.data) {
-        setErrorMessage(planResp.error?.message ?? "收藏前安全体检失败");
+        setErrorMessage(planResp.error?.message ?? "入库前安全体检失败");
         return;
       }
 
@@ -315,7 +375,7 @@ export function SourcesView(props: SourcesViewProps): ReactElement {
         planDigest: plan.planDigest,
       });
       if (!execResp.ok || !execResp.data) {
-        setErrorMessage(execResp.error?.message ?? "收藏技能失败");
+        setErrorMessage(execResp.error?.message ?? "加入技能库失败");
         return;
       }
 
@@ -328,7 +388,10 @@ export function SourcesView(props: SourcesViewProps): ReactElement {
       );
       setLastCollectedCount(execResp.data.assets.length);
       setLastCollectedAssetId(execResp.data.assets[0]?.assetId);
-      setSelectedSubPaths([]);
+      setSelectedBySource((prev) => ({ ...prev, [sourceIdOrLocator]: [] }));
+      if (tempPreview && tempPreview.locator === sourceIdOrLocator) {
+        setTempPreview((prev) => (prev ? { ...prev, selectedSubPaths: [] } : null));
+      }
       await loadSourcesAndDiscoveries();
       await onDataMutated();
 
@@ -340,18 +403,6 @@ export function SourcesView(props: SourcesViewProps): ReactElement {
     }
   }
 
-  async function handleExecuteCollect(navigateAfter: boolean): Promise<void> {
-    if (!activeCandidateLocator || selectedSubPaths.length === 0) {
-      setErrorMessage("请至少勾选一项要收藏的技能");
-      return;
-    }
-    await runCollectFlow(activeCandidateLocator, selectedSubPaths, navigateAfter, false);
-  }
-
-  async function handleCollectSingleDiscovery(item: SourceDiscoveryItem): Promise<void> {
-    await runCollectFlow(item.sourceId, [item.skillSubPath], false, false);
-  }
-
   async function handleRefreshDiscoveries(): Promise<void> {
     setErrorMessage(null);
     setBusy(true);
@@ -361,7 +412,7 @@ export function SourcesView(props: SourcesViewProps): ReactElement {
         {},
       );
       if (!resp.ok || !resp.data) {
-        setErrorMessage(resp.error?.message ?? "刷新关注来源失败");
+        setErrorMessage(resp.error?.message ?? "刷新来源失败");
         return;
       }
       await loadSourcesAndDiscoveries();
@@ -383,8 +434,16 @@ export function SourcesView(props: SourcesViewProps): ReactElement {
         followed: nextFollowed,
       });
       if (!resp.ok) {
-        setErrorMessage(resp.error?.message ?? "切换关注状态失败");
+        setErrorMessage(resp.error?.message ?? "切换提醒状态失败");
         return;
+      }
+      if (!nextFollowed) {
+        setOnDemandSkillsBySource((prev) => {
+          const next = { ...prev };
+          delete next[source.sourceId];
+          return next;
+        });
+        setExpandedSourceIds((prev) => ({ ...prev, [source.sourceId]: false }));
       }
       setStatusMessage(
         nextFollowed
@@ -392,6 +451,40 @@ export function SourcesView(props: SourcesViewProps): ReactElement {
           : `已暂停新技能提醒：${source.locator}（不影响已加入技能库的技能）`,
       );
       await loadSourcesAndDiscoveries();
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleConfirmRemoveSource(): Promise<void> {
+    if (!pendingRemoveSource) return;
+    const target = pendingRemoveSource;
+    setErrorMessage(null);
+    setStatusMessage(null);
+    setBusy(true);
+    try {
+      const resp = await window.skillStudio.invoke<{ removed: boolean; source: SourceRecord }>(
+        "source:remove",
+        { sourceId: target.sourceId },
+      );
+      if (!resp.ok) {
+        setErrorMessage(resp.error?.message ?? "移除来源失败");
+        return;
+      }
+      setSelectedBySource((prev) => {
+        const next = { ...prev };
+        delete next[target.sourceId];
+        return next;
+      });
+      setOnDemandSkillsBySource((prev) => {
+        const next = { ...prev };
+        delete next[target.sourceId];
+        return next;
+      });
+      setPendingRemoveSource(null);
+      setStatusMessage(`已移除来源：${target.locator}（原文件夹与已加入技能库的技能均不受影响）`);
+      await loadSourcesAndDiscoveries();
+      await onDataMutated();
     } finally {
       setBusy(false);
     }
@@ -407,12 +500,67 @@ export function SourcesView(props: SourcesViewProps): ReactElement {
     );
   }
 
-  const candidateNameCounts = new Map<string, number>();
-  for (const candidate of candidateSkills) {
-    candidateNameCounts.set(
-      candidate.skillName,
-      (candidateNameCounts.get(candidate.skillName) ?? 0) + 1,
-    );
+  // Group cached discoveries by sourceId
+  const discoveriesBySource = new Map<string, UnifiedSourceSkillItem[]>();
+  for (const disc of discoveries) {
+    const list = discoveriesBySource.get(disc.sourceId) ?? [];
+    list.push({
+      skillName: disc.skillName,
+      description: disc.description,
+      skillSubPath: disc.skillSubPath,
+      treeSha256: disc.treeSha256,
+      alreadyCollected: disc.alreadyCollected,
+    });
+    discoveriesBySource.set(disc.sourceId, list);
+  }
+
+  const normalizedQuery = searchQuery.trim().toLowerCase();
+  const totalDiscoveredCount = discoveries.length;
+  const totalPendingCount = discoveries.filter((d) => !d.alreadyCollected).length;
+  const defaultExpanded = sources.length === 1 && totalDiscoveredCount <= 10;
+
+  const visibleSourceEntries = sources
+    .map((source) => {
+      const cached = discoveriesBySource.get(source.sourceId);
+      const allSkills = cached ?? onDemandSkillsBySource[source.sourceId] ?? [];
+      const matchingSkills = normalizedQuery
+        ? allSkills.filter(
+            (s) =>
+              s.skillName.toLowerCase().includes(normalizedQuery) ||
+              s.skillSubPath.toLowerCase().includes(normalizedQuery) ||
+              s.description.toLowerCase().includes(normalizedQuery) ||
+              source.locator.toLowerCase().includes(normalizedQuery),
+          )
+        : allSkills;
+      const sourceMatchesQuery =
+        !normalizedQuery ||
+        source.locator.toLowerCase().includes(normalizedQuery) ||
+        matchingSkills.length > 0;
+      return {
+        source,
+        allSkills,
+        matchingSkills,
+        hasCachedItems: Boolean(cached && cached.length > 0),
+        sourceMatchesQuery,
+      };
+    })
+    .filter((entry) => entry.sourceMatchesQuery);
+
+  const isSourceExpanded = (sourceId: string): boolean => {
+    if (normalizedQuery.length > 0) {
+      return true;
+    }
+    const explicit = expandedSourceIds[sourceId];
+    return explicit !== undefined ? explicit : defaultExpanded;
+  };
+
+  const allVisibleExpanded =
+    visibleSourceEntries.length > 0 &&
+    visibleSourceEntries.every((e) => isSourceExpanded(e.source.sourceId));
+
+  const tempPreviewNameCounts = new Map<string, number>();
+  for (const s of tempPreview?.skills ?? []) {
+    tempPreviewNameCounts.set(s.skillName, (tempPreviewNameCounts.get(s.skillName) ?? 0) + 1);
   }
 
   return (
@@ -450,7 +598,7 @@ export function SourcesView(props: SourcesViewProps): ReactElement {
           <div>
             <h2 className="ag-section-title">添加技能来源（GitHub 仓库 / 本地文件夹）</h2>
             <p className="ag-section-subtitle">
-              两步完成：先添加并扫描来源，再勾选需要的技能加入技能库（入库前自动安全体检，绝不改动原目录，也不会自动安装到
+              添加并扫描后会自动展开展示里面的技能，勾选即可安全加入技能库（绝不改动原目录，也不会自动安装到
               AI 工具）。
             </p>
           </div>
@@ -491,7 +639,7 @@ export function SourcesView(props: SourcesViewProps): ReactElement {
 
           <div className="ag-row-between">
             <span className="ag-muted" style={{ fontSize: 12 }}>
-              添加后默认开启新技能提醒，可随时在下方列表暂停。
+              支持 GitHub 仓库、本地文件夹及本地 Git 仓库的子目录 + 分支。
             </span>
 
             <div className="ag-row">
@@ -511,40 +659,76 @@ export function SourcesView(props: SourcesViewProps): ReactElement {
         </form>
       </section>
 
-      {activeCandidateLocator && candidateSkills.length > 0 ? (
+      {tempPreview && tempPreview.skills.length > 0 ? (
         <section aria-label="按需勾选收藏面板" className="ag-card ag-card--accent">
           <div className="ag-section-header">
             <div>
-              <h2 className="ag-section-title">勾选要加入技能库的项</h2>
+              <h2 className="ag-section-title">
+                临时预览：<span className="ag-mono">{tempPreview.locator}</span>
+              </h2>
               <p className="ag-section-subtitle">
-                已勾选 {selectedSubPaths.length} / {candidateSkills.length}{" "}
-                项（就算和库里已有技能重名，也会安全并存、不会互相覆盖）
+                已勾选 {tempPreview.selectedSubPaths.length} / {tempPreview.skills.length}{" "}
+                项（未保存为来源，可直接勾选加入技能库）
               </p>
             </div>
             <div className="ag-row">
               <button
                 type="button"
-                disabled={busy || selectedSubPaths.length === 0}
-                onClick={() => void handleExecuteCollect(false)}
+                disabled={busy}
+                onClick={() =>
+                  setTempPreview((prev) =>
+                    prev
+                      ? {
+                          ...prev,
+                          selectedSubPaths:
+                            prev.selectedSubPaths.length === prev.skills.length
+                              ? []
+                              : prev.skills.map((s) => s.skillSubPath),
+                        }
+                      : null,
+                  )
+                }
+                className="ag-btn ag-btn--sm"
+              >
+                {tempPreview.selectedSubPaths.length === tempPreview.skills.length
+                  ? "取消全选"
+                  : "全选"}
+              </button>
+              <button
+                type="button"
+                disabled={busy || tempPreview.selectedSubPaths.length === 0}
+                onClick={() =>
+                  void runCollectFlow(tempPreview.locator, tempPreview.selectedSubPaths, false)
+                }
                 className="ag-btn ag-btn--primary"
               >
                 加入技能库
               </button>
               <button
                 type="button"
-                disabled={busy || selectedSubPaths.length === 0}
-                onClick={() => void handleExecuteCollect(true)}
+                disabled={busy || tempPreview.selectedSubPaths.length === 0}
+                onClick={() =>
+                  void runCollectFlow(tempPreview.locator, tempPreview.selectedSubPaths, true)
+                }
                 className="ag-btn ag-btn--soft"
               >
                 加入并去开启
+              </button>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => setTempPreview(null)}
+                className="ag-btn ag-btn--sm"
+              >
+                收起
               </button>
             </div>
           </div>
 
           <div className="ag-stack-sm">
-            {candidateSkills.map((skill) => {
-              const checked = selectedSubPaths.includes(skill.skillSubPath);
-              const hasDuplicateName = (candidateNameCounts.get(skill.skillName) ?? 0) > 1;
+            {tempPreview.skills.map((skill) => {
+              const checked = tempPreview.selectedSubPaths.includes(skill.skillSubPath);
+              const hasDuplicateName = (tempPreviewNameCounts.get(skill.skillName) ?? 0) > 1;
               const checkboxLabel = hasDuplicateName
                 ? `选择收藏 ${skill.skillName} (${skill.skillSubPath})`
                 : `选择收藏 ${skill.skillName}`;
@@ -558,7 +742,7 @@ export function SourcesView(props: SourcesViewProps): ReactElement {
                     type="checkbox"
                     aria-label={checkboxLabel}
                     checked={checked}
-                    onChange={() => toggleSkillSelection(skill.skillSubPath)}
+                    onChange={() => toggleTempPreviewSelection(skill.skillSubPath)}
                     style={{ marginTop: 3, accentColor: "var(--ag-primary)" }}
                   />
                   <div>
@@ -584,135 +768,365 @@ export function SourcesView(props: SourcesViewProps): ReactElement {
           <div>
             <h2 className="ag-section-title">我的来源（{sources.length}）</h2>
             <p className="ag-section-subtitle">
-              点「挑选技能」可批量勾选加入技能库；「暂停提醒」仅停止新技能通知，不影响已入库技能。
+              共扫描到 {totalDiscoveredCount} 项技能 · 待加入 {totalPendingCount}{" "}
+              项；点任意来源卡片即可展开，支持单点立即加入或批量勾选加入并去开启。
             </p>
           </div>
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => void handleRefreshDiscoveries()}
-            className="ag-btn ag-btn--sm"
-          >
-            <StudioIcon name="refresh" size={13} />
-            <span>刷新新技能</span>
-          </button>
+          <div className="ag-row">
+            {sources.length > 0 ? (
+              <input
+                type="text"
+                aria-label="筛选来源中的技能"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="搜索来源或技能名..."
+                className="ag-input"
+                style={{ width: 185, padding: "4px 10px", fontSize: 12.5 }}
+              />
+            ) : null}
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => void handleRefreshDiscoveries()}
+              className="ag-btn ag-btn--sm"
+            >
+              <StudioIcon name="refresh" size={13} />
+              <span>刷新新技能</span>
+            </button>
+            {visibleSourceEntries.length > 0 ? (
+              <button
+                type="button"
+                onClick={() => {
+                  const nextState: Record<string, boolean> = {};
+                  for (const entry of visibleSourceEntries) {
+                    nextState[entry.source.sourceId] = !allVisibleExpanded;
+                  }
+                  setExpandedSourceIds(nextState);
+                }}
+                className="ag-btn ag-btn--sm"
+              >
+                {allVisibleExpanded ? "全部收起" : "全部展开"}
+              </button>
+            ) : null}
+          </div>
         </div>
 
         {sources.length === 0 ? (
           <p className="ag-muted" style={{ margin: 0 }}>
-            还没有添加任何 GitHub 仓库或本地文件夹来源。
+            还没有添加任何 GitHub 仓库或本地文件夹来源，请在上方输入地址并点击「添加并扫描」。
           </p>
-        ) : (
-          <div className="ag-stack-sm">
-            {sources.map((source) => (
-              <div key={source.sourceId} className="ag-subcard">
-                <div className="ag-row-between">
-                  <div>
-                    <div className="ag-mono ag-break-all" style={{ fontWeight: 600, fontSize: 13 }}>
-                      {source.locator}
-                    </div>
-                    <div className="ag-row" style={{ marginTop: 5 }}>
-                      <StatusBadge tone="neutral" dot={false}>
-                        {source.type === "github" ? "GitHub 仓库" : "本地文件夹"}
-                      </StatusBadge>
-                      <StatusBadge tone={source.followed ? "success" : "neutral"}>
-                        {source.followed ? "新技能提醒中" : "已暂停提醒"}
-                      </StatusBadge>
-                      {source.defaultRef ? (
-                        <StatusBadge tone="primary" dot={false} mono>
-                          分支: {source.defaultRef}
-                        </StatusBadge>
-                      ) : null}
-                      {source.rootSubPath ? (
-                        <StatusBadge tone="neutral" dot={false} mono>
-                          子目录: {source.rootSubPath}
-                        </StatusBadge>
-                      ) : null}
-                    </div>
-                  </div>
-                  <div className="ag-row">
-                    <button
-                      type="button"
-                      disabled={busy}
-                      onClick={() => void handleInspectRegisteredSource(source)}
-                      className="ag-btn ag-btn--sm"
-                    >
-                      挑选技能
-                    </button>
-                    <button
-                      type="button"
-                      disabled={busy}
-                      onClick={() => void handleToggleFollow(source)}
-                      className="ag-btn ag-btn--sm"
-                    >
-                      {source.followed ? "暂停提醒" : "开启提醒"}
-                    </button>
-                  </div>
-                </div>
-              </div>
-            ))}
-          </div>
-        )}
-      </section>
-
-      <section aria-label="关注来源新发现列表" className="ag-card">
-        <div>
-          <h2 className="ag-section-title">
-            来源中的技能（共 {discoveries.length} 项 · 待加入{" "}
-            {discoveries.filter((d) => !d.alreadyCollected).length} 项）
-          </h2>
-          <p className="ag-section-subtitle">
-            未加入的技能排在前面，点「加入技能库」后会保留在列表中并标记为「已加入技能库」。
-          </p>
-        </div>
-        {discoveries.length === 0 ? (
+        ) : visibleSourceEntries.length === 0 ? (
           <p className="ag-muted" style={{ margin: 0 }}>
-            当前没有已扫描到的来源技能。
+            没有匹配「{searchQuery}」的来源或技能。
           </p>
         ) : (
           <div className="ag-stack-sm">
-            {discoveries.map((disc) => (
-              <div
-                key={`${disc.sourceId}:${disc.skillSubPath}:${disc.skillName}`}
-                className="ag-subcard"
-              >
-                <div className="ag-row-between">
-                  <div>
-                    <div className="ag-row" style={{ gap: 8 }}>
-                      <span className="ag-mono" style={{ fontWeight: 600, fontSize: 13.5 }}>
-                        {disc.skillName}
-                      </span>
-                      {disc.alreadyCollected ? (
-                        <StatusBadge tone="success">已加入技能库</StatusBadge>
-                      ) : null}
-                    </div>
-                    <div className="ag-muted ag-mono" style={{ marginTop: 2 }}>
-                      来源: {disc.sourceLocator} ({disc.skillSubPath})
-                    </div>
-                  </div>
-                  {disc.alreadyCollected ? (
-                    onNavigateToLibrary ? (
+            {visibleSourceEntries.map(({ source, allSkills, matchingSkills, hasCachedItems }) => {
+              const expanded = isSourceExpanded(source.sourceId);
+              const pendingInSource = allSkills.filter((s) => !s.alreadyCollected);
+              const selectedPaths = selectedBySource[source.sourceId] ?? [];
+              const uncollectedVisiblePaths = matchingSkills
+                .filter((s) => !s.alreadyCollected)
+                .map((s) => s.skillSubPath);
+              const allPendingSelected =
+                uncollectedVisiblePaths.length > 0 &&
+                uncollectedVisiblePaths.every((p) => selectedPaths.includes(p));
+
+              const skillNameCounts = new Map<string, number>();
+              for (const s of matchingSkills) {
+                skillNameCounts.set(s.skillName, (skillNameCounts.get(s.skillName) ?? 0) + 1);
+              }
+
+              return (
+                <div
+                  key={source.sourceId}
+                  ref={(el) => {
+                    sourceCardRefs.current[source.sourceId] = el;
+                  }}
+                  className="ag-disclosure"
+                >
+                  <div
+                    className="ag-row-between"
+                    style={{
+                      padding: "10px 12px",
+                      gap: 10,
+                      backgroundColor: expanded ? "var(--ag-card-subtle)" : "transparent",
+                    }}
+                  >
+                    <button
+                      type="button"
+                      aria-expanded={expanded}
+                      onClick={() =>
+                        void handleToggleSourceExpand(source, expanded, hasCachedItems)
+                      }
+                      style={{
+                        flex: 1,
+                        minWidth: 0,
+                        background: "none",
+                        border: "none",
+                        padding: 0,
+                        textAlign: "left",
+                        cursor: "pointer",
+                        color: "inherit",
+                      }}
+                    >
+                      <div
+                        className="ag-mono ag-break-all"
+                        style={{ fontWeight: 600, fontSize: 13 }}
+                      >
+                        {source.locator}
+                      </div>
+                      <div className="ag-row" style={{ marginTop: 5, gap: 6, flexWrap: "wrap" }}>
+                        <StatusBadge tone="neutral" dot={false}>
+                          {source.type === "github" ? "GitHub 仓库" : "本地文件夹"}
+                        </StatusBadge>
+                        <StatusBadge tone={source.followed ? "success" : "neutral"}>
+                          {source.followed ? "新技能提醒中" : "已暂停提醒"}
+                        </StatusBadge>
+                        {source.defaultRef ? (
+                          <StatusBadge tone="primary" dot={false} mono>
+                            分支: {source.defaultRef}
+                          </StatusBadge>
+                        ) : null}
+                        {source.rootSubPath ? (
+                          <StatusBadge tone="neutral" dot={false} mono>
+                            子目录: {source.rootSubPath}
+                          </StatusBadge>
+                        ) : null}
+                        {allSkills.length > 0 ? (
+                          <StatusBadge tone="neutral" dot={false}>
+                            共 {allSkills.length} 项
+                          </StatusBadge>
+                        ) : null}
+                        {allSkills.length > 0 ? (
+                          pendingInSource.length > 0 ? (
+                            <StatusBadge tone="primary" dot={false}>
+                              待加入 {pendingInSource.length} 项
+                            </StatusBadge>
+                          ) : (
+                            <StatusBadge tone="success" dot={false}>
+                              已全部加入
+                            </StatusBadge>
+                          )
+                        ) : null}
+                      </div>
+                    </button>
+
+                    <div className="ag-row" style={{ flexShrink: 0 }}>
                       <button
                         type="button"
-                        onClick={onNavigateToLibrary}
+                        disabled={busy || loadingSourceId === source.sourceId}
+                        onClick={() =>
+                          void handleToggleSourceExpand(source, expanded, hasCachedItems)
+                        }
                         className="ag-btn ag-btn--sm"
                       >
-                        去技能库查看
+                        {loadingSourceId === source.sourceId
+                          ? "加载中..."
+                          : expanded
+                            ? "收起 ▴"
+                            : "展开技能 ▾"}
                       </button>
-                    ) : null
-                  ) : (
-                    <button
-                      type="button"
-                      disabled={busy}
-                      onClick={() => void handleCollectSingleDiscovery(disc)}
-                      className="ag-btn ag-btn--primary ag-btn--sm"
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => void handleToggleFollow(source)}
+                        className="ag-btn ag-btn--sm"
+                      >
+                        {source.followed ? "暂停提醒" : "开启提醒"}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => setPendingRemoveSource(source)}
+                        className="ag-btn ag-btn--sm ag-btn--danger-outline"
+                      >
+                        移除
+                      </button>
+                    </div>
+                  </div>
+
+                  {expanded ? (
+                    <div
+                      className="ag-disclosure__body ag-stack-sm"
+                      style={{ padding: "10px 12px" }}
                     >
-                      加入技能库
-                    </button>
-                  )}
+                      {loadingSourceId === source.sourceId ? (
+                        <p className="ag-muted" style={{ margin: 0 }}>
+                          正在扫描该来源中的技能...
+                        </p>
+                      ) : matchingSkills.length === 0 ? (
+                        <p className="ag-muted" style={{ margin: 0 }}>
+                          {source.followed
+                            ? "暂未扫描到技能，可点击右上角「刷新新技能」重新扫描。"
+                            : "该来源已暂停新技能提醒；重新展开或点「开启提醒」即可加载技能。"}
+                        </p>
+                      ) : (
+                        <>
+                          <div
+                            className="ag-row-between"
+                            style={{
+                              paddingBottom: 6,
+                              borderBottom: "1px solid var(--ag-border)",
+                              gap: 8,
+                              flexWrap: "wrap",
+                            }}
+                          >
+                            <span className="ag-muted" style={{ fontSize: 12 }}>
+                              已选 {selectedPaths.length} 项 ·
+                              勾选多项可批量加入，也可点击行尾「立即加入」
+                            </span>
+                            <div className="ag-row">
+                              {uncollectedVisiblePaths.length > 0 ? (
+                                <button
+                                  type="button"
+                                  disabled={busy}
+                                  onClick={() =>
+                                    setSelectedBySource((prev) => ({
+                                      ...prev,
+                                      [source.sourceId]: allPendingSelected
+                                        ? []
+                                        : uncollectedVisiblePaths,
+                                    }))
+                                  }
+                                  className="ag-btn ag-btn--sm"
+                                >
+                                  {allPendingSelected ? "取消全选" : "全选待加入"}
+                                </button>
+                              ) : null}
+                              <button
+                                type="button"
+                                disabled={busy || selectedPaths.length === 0}
+                                onClick={() =>
+                                  void runCollectFlow(source.sourceId, selectedPaths, false)
+                                }
+                                className="ag-btn ag-btn--primary ag-btn--sm"
+                              >
+                                {selectedPaths.length > 0
+                                  ? `加入技能库 (${selectedPaths.length})`
+                                  : "加入技能库"}
+                              </button>
+                              <button
+                                type="button"
+                                disabled={busy || selectedPaths.length === 0}
+                                onClick={() =>
+                                  void runCollectFlow(source.sourceId, selectedPaths, true)
+                                }
+                                className="ag-btn ag-btn--soft ag-btn--sm"
+                              >
+                                加入并去开启
+                              </button>
+                            </div>
+                          </div>
+
+                          <div className="ag-stack-sm">
+                            {matchingSkills.map((skill) => {
+                              const checked = selectedPaths.includes(skill.skillSubPath);
+                              const hasDuplicateName =
+                                (skillNameCounts.get(skill.skillName) ?? 0) > 1;
+                              const checkboxLabel = hasDuplicateName
+                                ? `选择收藏 ${skill.skillName} (${skill.skillSubPath})`
+                                : `选择收藏 ${skill.skillName}`;
+                              return (
+                                <div
+                                  key={`${source.sourceId}:${skill.skillSubPath}:${skill.skillName}`}
+                                  className={`ag-subcard${checked ? " ag-subcard--selected" : ""}`}
+                                >
+                                  <div className="ag-row-between" style={{ gap: 10 }}>
+                                    <label
+                                      style={{
+                                        display: "flex",
+                                        alignItems: "flex-start",
+                                        gap: 8,
+                                        flex: 1,
+                                        minWidth: 0,
+                                        cursor: "pointer",
+                                      }}
+                                    >
+                                      <input
+                                        type="checkbox"
+                                        aria-label={checkboxLabel}
+                                        checked={checked}
+                                        onChange={() =>
+                                          toggleSourceSkillSelection(
+                                            source.sourceId,
+                                            skill.skillSubPath,
+                                          )
+                                        }
+                                        style={{ marginTop: 3, accentColor: "var(--ag-primary)" }}
+                                      />
+                                      <div style={{ minWidth: 0 }}>
+                                        <div
+                                          className="ag-row"
+                                          style={{ gap: 8, flexWrap: "wrap" }}
+                                        >
+                                          <span
+                                            className="ag-mono"
+                                            style={{ fontWeight: 600, fontSize: 13.5 }}
+                                          >
+                                            {skill.skillName}
+                                          </span>
+                                          {skill.alreadyCollected ? (
+                                            <StatusBadge tone="success">已加入技能库</StatusBadge>
+                                          ) : null}
+                                        </div>
+                                        {skill.description ? (
+                                          <div
+                                            className="ag-secondary"
+                                            style={{ fontSize: 12.5, marginTop: 2 }}
+                                          >
+                                            {skill.description}
+                                          </div>
+                                        ) : null}
+                                        <div
+                                          className="ag-muted ag-mono ag-break-all"
+                                          style={{ marginTop: 2, fontSize: 11.5 }}
+                                        >
+                                          {skill.skillSubPath}
+                                        </div>
+                                      </div>
+                                    </label>
+
+                                    <div className="ag-row" style={{ flexShrink: 0 }}>
+                                      {skill.alreadyCollected ? (
+                                        onNavigateToLibrary ? (
+                                          <button
+                                            type="button"
+                                            onClick={onNavigateToLibrary}
+                                            className="ag-btn ag-btn--sm"
+                                          >
+                                            去技能库查看
+                                          </button>
+                                        ) : null
+                                      ) : (
+                                        <button
+                                          type="button"
+                                          disabled={busy}
+                                          onClick={() =>
+                                            void runCollectFlow(
+                                              source.sourceId,
+                                              [skill.skillSubPath],
+                                              false,
+                                            )
+                                          }
+                                          className="ag-btn ag-btn--sm ag-btn--soft"
+                                        >
+                                          立即加入
+                                        </button>
+                                      )}
+                                    </div>
+                                  </div>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        </>
+                      )}
+                    </div>
+                  ) : null}
                 </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         )}
       </section>
@@ -788,6 +1202,47 @@ export function SourcesView(props: SourcesViewProps): ReactElement {
                 className="ag-btn ag-btn--warning"
               >
                 确认作为只读参考收藏
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
+
+      {pendingRemoveSource ? (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="确认移除来源"
+          className="ag-modal-backdrop"
+        >
+          <div className="ag-modal ag-modal--sm">
+            <h3 className="ag-modal__title">确认移除该来源？</h3>
+            <p className="ag-secondary" style={{ margin: 0, fontSize: 13 }}>
+              仅从「我的来源」列表中移除此记录并清空对应待加入列表——
+              <strong>绝不会删除</strong>您的本地文件夹或代码仓库，也
+              <strong>不会影响</strong>已经加入技能库的技能。
+            </p>
+            <div className="ag-subcard ag-mono ag-break-all" style={{ fontSize: 12 }}>
+              {pendingRemoveSource.locator}
+              {pendingRemoveSource.defaultRef ? ` (${pendingRemoveSource.defaultRef})` : ""}
+              {pendingRemoveSource.rootSubPath ? ` / ${pendingRemoveSource.rootSubPath}` : ""}
+            </div>
+            <div className="ag-modal__footer">
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => setPendingRemoveSource(null)}
+                className="ag-btn"
+              >
+                取消
+              </button>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => void handleConfirmRemoveSource()}
+                className="ag-btn ag-btn--danger"
+              >
+                确认移除来源
               </button>
             </div>
           </div>
