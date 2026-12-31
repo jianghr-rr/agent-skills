@@ -9,6 +9,7 @@ import {
   initLibrary,
   readLibraryAssetsFile,
 } from "@skill-studio/engine";
+import { selectStudioOption } from "../helpers/studio-e2e-select.js";
 import { createStudioSandbox, type StudioSandbox } from "../helpers/studio-sandbox.js";
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
@@ -103,9 +104,9 @@ test.describe("Skill Studio Desktop E2E-05 (Isolated Sandbox)", () => {
 
       // 3. Enable in global Codex (stable mode) via Agents view
       await window.getByTestId("nav-agents").click();
-      await window.getByLabel("选择目标受管资产").selectOption(nativeAssetId);
+      await selectStudioOption(window, "选择目标受管资产", nativeAssetId);
       await window.getByRole("button", { name: "预览并启用..." }).click();
-      const planDialog = window.getByRole("dialog", { name: "宿主启停变更确认" });
+      const planDialog = window.getByRole("dialog", { name: "AI 工具启停变更确认" });
       await planDialog.getByRole("button", { name: "确认开启" }).click();
       await expect(window.getByText(/已完成启用：api-designer/)).toBeVisible();
 
@@ -178,9 +179,9 @@ test.describe("Skill Studio Desktop E2E-05 (Isolated Sandbox)", () => {
       await window.getByLabel("登记项目目录路径").fill(devProjectDir);
       await window.getByRole("button", { name: "登记项目" }).click();
       await expect(window.getByText(/已登记项目/)).toBeVisible();
-      await window.getByLabel("选择目标受管资产").selectOption(nativeAssetId);
-      await window.getByLabel("选择安装作用域").selectOption("project");
-      await window.getByLabel("选择启用模式").selectOption("dev");
+      await selectStudioOption(window, "选择目标受管资产", nativeAssetId);
+      await selectStudioOption(window, "选择安装作用域", "project");
+      await selectStudioOption(window, "选择启用模式", "dev");
       await window.getByRole("button", { name: "预览并启用..." }).click();
       await planDialog.getByRole("button", { name: "确认开启" }).click();
       await expect(window.getByText(/已完成启用：api-designer/)).toBeVisible();

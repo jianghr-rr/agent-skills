@@ -67,14 +67,19 @@ export async function handleExternalCommand(
     const installPath = toAbs(
       resolveInstallPathArg(
         rest,
-        "用法: skill-studio external import <install-path> [--name <skill-name>] [--dry-run]",
+        "用法: skill-studio external import <install-path> [--name <skill-name>] [--acknowledge-security-risks] [--dry-run]",
       ),
     );
     let skillName: string | undefined;
+    let acknowledgeSecurityRisks = false;
     for (let i = 1; i < rest.length; i++) {
       const token = rest[i];
       if (token === "--name") {
         skillName = SkillNameSchema.parse(rest[++i] ?? "");
+        continue;
+      }
+      if (token === "--acknowledge-security-risks") {
+        acknowledgeSecurityRisks = true;
         continue;
       }
       throw new StudioError("INVALID_ARGUMENT", `external import 不支持参数: "${token ?? ""}"`);
@@ -82,6 +87,7 @@ export async function handleExternalCommand(
     const res = await importExternalCopy(ctx, {
       installPath,
       ...(skillName ? { skillName } : {}),
+      acknowledgeSecurityRisks,
     });
     return {
       command: "external import",

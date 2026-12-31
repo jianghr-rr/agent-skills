@@ -22,10 +22,36 @@ export function TechnicalDetailsDisclosure(
   const { items, summaryLabel = "查看技术详情", testId } = props;
   const [expanded, setExpanded] = useState(false);
   const [copiedLabel, setCopiedLabel] = useState<string | null>(null);
+  const [openError, setOpenError] = useState<string | null>(null);
 
   const validItems = items.filter((item) => item.value.trim().length > 0);
   if (validItems.length === 0) {
     return null;
+  }
+
+  function isLikelyLocalPath(value: string): boolean {
+    const trimmed = value.trim();
+    return trimmed.startsWith("/") || /^[A-Za-z]:[\\/]/.test(trimmed);
+  }
+
+  async function handleOpenPath(targetPath: string): Promise<void> {
+    setOpenError(null);
+    try {
+      const resp = await window.skillStudio.invoke<{ opened: boolean; path: string }>(
+        "shell:openPath",
+        { path: targetPath },
+      );
+      if (!resp.ok) {
+        setOpenError(resp.error?.message ?? "打开目录失败");
+      }
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      setOpenError(
+        message.includes("No handler registered")
+          ? "桌面端主进程尚未重启（请 Ctrl+C 停止后重新运行 pnpm studio:desktop:dev）"
+          : `打开目录失败：${message}`,
+      );
+    }
   }
 
   async function handleCopy(label: string, value: string): Promise<void> {
@@ -54,20 +80,37 @@ export function TechnicalDetailsDisclosure(
 
       {expanded ? (
         <div className="ag-disclosure__body">
+          {openError ? (
+            <div role="alert" style={{ fontSize: 12, color: "var(--ag-error)", marginBottom: 4 }}>
+              {openError}
+            </div>
+          ) : null}
           {validItems.map((item) => (
             <div key={`${item.label}:${item.value}`} className="ag-disclosure__row">
               <div className="ag-break-all" style={{ flex: 1, minWidth: 180 }}>
                 <span className="ag-muted">{item.label}：</span>
                 {item.mono !== false ? <code>{item.value}</code> : <span>{item.value}</span>}
               </div>
-              <button
-                type="button"
-                onClick={() => void handleCopy(item.label, item.value)}
-                className="ag-btn ag-btn--sm"
-                style={{ padding: "2px 8px", fontSize: 11 }}
-              >
-                {copiedLabel === item.label ? "已复制" : "复制"}
-              </button>
+              <div className="ag-row" style={{ gap: 4 }}>
+                {isLikelyLocalPath(item.value) ? (
+                  <button
+                    type="button"
+                    onClick={() => void handleOpenPath(item.value)}
+                    className="ag-btn ag-btn--sm"
+                    style={{ padding: "2px 8px", fontSize: 11 }}
+                  >
+                    打开目录
+                  </button>
+                ) : null}
+                <button
+                  type="button"
+                  onClick={() => void handleCopy(item.label, item.value)}
+                  className="ag-btn ag-btn--sm"
+                  style={{ padding: "2px 8px", fontSize: 11 }}
+                >
+                  {copiedLabel === item.label ? "已复制" : "复制"}
+                </button>
+              </div>
             </div>
           ))}
         </div>

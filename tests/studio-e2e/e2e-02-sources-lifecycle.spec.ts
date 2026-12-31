@@ -9,6 +9,7 @@ import {
   writeLibraryAssetsFile,
 } from "@skill-studio/engine";
 import { createAssetId } from "@skill-studio/shared";
+import { selectStudioOption } from "../helpers/studio-e2e-select.js";
 import { createStudioSandbox, type StudioSandbox } from "../helpers/studio-sandbox.js";
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
@@ -86,13 +87,16 @@ test.describe("Skill Studio Desktop E2E-02 (Isolated Sandbox)", () => {
       // 1. Navigate to Sources view -> register Source A with follow enabled
       await window.getByTestId("nav-sources").click();
       await window.getByLabel("来源地址").fill(sourceADir);
-      await window.getByRole("button", { name: "登记来源" }).click();
+      await window.getByRole("button", { name: "添加并扫描" }).click();
 
-      await expect(window.getByRole("heading", { name: "已登记来源（1）" })).toBeVisible();
+      await expect(window.getByRole("heading", { name: "我的来源（1）" })).toBeVisible();
       // Select ONLY code-helper (leave unselected-skill unchecked) and collect
       await window.getByLabel("选择收藏 code-helper").check();
-      await window.getByRole("button", { name: "收藏所选 Skill" }).click();
-      await expect(window.getByText(/已收藏 1 项 Skill \[code-helper\]/)).toBeVisible();
+      await window
+        .getByRole("region", { name: "按需勾选收藏面板" })
+        .getByRole("button", { name: "加入技能库" })
+        .click();
+      await expect(window.getByText(/已加入 1 项 Skill \[code-helper\]/)).toBeVisible();
 
       // Verify unselected-skill NOT in library and all global host dirs have 0 new files (only pre-seeded team-only in claude)
       expect(readLibraryAssetsFile(mainLibDir).assets).toHaveLength(1);
@@ -102,19 +106,19 @@ test.describe("Skill Studio Desktop E2E-02 (Isolated Sandbox)", () => {
 
       // 2. Upstream Source A adds a new skill -> Refresh discoveries -> shows in discoveries without auto-collecting -> unfollow clears discoveries
       sandbox.writeSampleSkill(path.join(sourceADir, "skills"), "fresh-upstream-skill");
-      await window.getByRole("button", { name: "刷新关注发现" }).click();
+      await window.getByRole("button", { name: "刷新新技能" }).click();
       const discoverySection = window.getByRole("region", { name: "关注来源新发现列表" });
       await expect(discoverySection).toContainText("fresh-upstream-skill");
       expect(readLibraryAssetsFile(mainLibDir).assets).toHaveLength(1);
 
-      await window.getByRole("button", { name: "取消关注" }).click();
+      await window.getByRole("button", { name: "暂停提醒" }).click();
       await expect(discoverySection).not.toContainText("fresh-upstream-skill");
 
       // 3. Register Source B with same-name `code-helper` -> collect -> both coexist with distinct assetIds
       await window.getByLabel("来源地址").fill(sourceBDir);
-      await window.getByRole("button", { name: "登记来源" }).click();
+      await window.getByRole("button", { name: "添加并扫描" }).click();
       await window.getByLabel("选择收藏 code-helper").check();
-      await window.getByRole("button", { name: "收藏并前往启用" }).click();
+      await window.getByRole("button", { name: "加入并去开启" }).click();
 
       // Wait until navigation to Agents view completes and both assets exist on disk
       await expect(window.getByTestId("view-agents")).toBeVisible();
@@ -129,11 +133,11 @@ test.describe("Skill Studio Desktop E2E-02 (Isolated Sandbox)", () => {
       if (!assetA || !assetB) throw new Error("expected both same-name assets");
       expect(assetA.assetId).not.toBe(assetB.assetId);
 
-      // 4. Now in AgentsView: verify "其他已登记库受管" & honest "宿主加载：未知" on pre-seeded installation
-      const matrixTable = window.getByRole("table", { name: "宿主与项目启用状态矩阵" });
+      // 4. Now in AgentsView: verify "其他已登记库受管" & honest "工具识别：未知" on pre-seeded installation
+      const matrixTable = window.getByRole("table", { name: "AI 工具与项目启用状态矩阵" });
       await expect(matrixTable).toContainText("team-only");
       await expect(matrixTable).toContainText("其他技能库管理中");
-      await expect(matrixTable).toContainText("宿主加载：未知");
+      await expect(matrixTable).toContainText("工具识别：未知");
 
       // 5. Register demoProject -> enable assetA to project scope on BOTH codex + antigravity (shared .agents/skills)
       await window.getByLabel("登记项目目录路径").fill(demoProjectDir);
@@ -141,12 +145,12 @@ test.describe("Skill Studio Desktop E2E-02 (Isolated Sandbox)", () => {
       await window.getByRole("button", { name: "登记项目" }).click();
       await expect(window.getByText(/已登记项目：Demo Web Project/)).toBeVisible();
 
-      await window.getByLabel("选择目标受管资产").selectOption(assetA.assetId);
-      await window.getByLabel("选择安装作用域").selectOption("project");
-      await window.getByLabel("勾选目标宿主 antigravity").check();
+      await selectStudioOption(window, "选择目标受管资产", assetA.assetId);
+      await selectStudioOption(window, "选择安装作用域", "project");
+      await window.getByLabel("勾选目标 AI 工具 antigravity").check();
       await window.getByRole("button", { name: "预览并启用..." }).click();
 
-      const planDialog = window.getByRole("dialog", { name: "宿主启停变更确认" });
+      const planDialog = window.getByRole("dialog", { name: "AI 工具启停变更确认" });
       await expect(planDialog).toContainText("共用技能文件夹提醒");
       await expect(planDialog).toContainText("OpenAI Codex、Google Antigravity、Shared Agents");
       await expect(planDialog).toContainText("只需改动 1 处即可同时生效");
@@ -160,7 +164,7 @@ test.describe("Skill Studio Desktop E2E-02 (Isolated Sandbox)", () => {
       );
 
       // 6. Select same-name assetB -> preview enable on same project -> verify switch impact comparison & 1-step atomic switch
-      await window.getByLabel("选择目标受管资产").selectOption(assetB.assetId);
+      await selectStudioOption(window, "选择目标受管资产", assetB.assetId);
       await window.getByRole("button", { name: "预览并启用..." }).click();
 
       await expect(planDialog).toContainText("同名技能版本替换确认");

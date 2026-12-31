@@ -480,6 +480,25 @@ export class SqlitePersonalStore {
       .run(isGitRepo ? 1 : 0, libraryId);
   }
 
+  renameLibrary(libraryId: LibraryId, displayName: string): RegisteredLibrary {
+    const trimmed = displayName.trim();
+    if (!trimmed || trimmed.length > 100) {
+      throw new StudioError("INVALID_ARGUMENT", "资产库名称不能为空且不能超过 100 个字符");
+    }
+    const existing = this.getLibraryById(libraryId);
+    if (!existing) {
+      throw new StudioError("NOT_FOUND", `未找到已登记资产库: ${libraryId}`);
+    }
+    this.db
+      .prepare("UPDATE registered_libraries SET display_name = ? WHERE library_id = ?")
+      .run(trimmed, libraryId);
+    const updated = this.getLibraryById(libraryId);
+    if (!updated) {
+      throw new StudioError("INTERNAL_ERROR", `更新资产库名称失败: ${libraryId}`);
+    }
+    return updated;
+  }
+
   // --- Registered Projects ---
 
   upsertProject(project: RegisteredProject): RegisteredProject {

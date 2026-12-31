@@ -74,8 +74,8 @@ test.describe("Skill Studio Desktop E2E-04 (Isolated Sandbox)", () => {
       await expect(nameOnlyCard).toContainText("来源未核实，仅支持复制副本");
       await expect(verifiedCard).toContainText("来源已核实");
       await expect(verifiedCard).toContainText("检测到本地修改");
-      await expect(speckitCard).toContainText("开发工具自带技能，不纳管");
-      await expect(speckitCard.getByRole("button", { name: "预览并纳管..." })).toHaveCount(0);
+      await expect(speckitCard).toContainText("开发工具自带技能，不直接接管");
+      await expect(speckitCard.getByRole("button", { name: "预览并接入管理..." })).toHaveCount(0);
       await expect(speckitCard.getByRole("button", { name: "复制副本到技能库" })).toHaveCount(0);
 
       // Authorized read-only upstream check
@@ -86,7 +86,7 @@ test.describe("Skill Studio Desktop E2E-04 (Isolated Sandbox)", () => {
       // Import independent copy: original stays untouched
       await nameOnlyCard.getByRole("button", { name: "复制副本到技能库" }).click();
       await expect(
-        window.getByText(/已复制副本到我的技能库：brainstorming（我的修改版）/),
+        window.getByText(/已复制副本到我的技能库：brainstorming（我的修改版）/).first(),
       ).toBeVisible();
       expect(fs.lstatSync(nameOnlyDir).isDirectory()).toBe(true);
       expect(fs.lstatSync(nameOnlyDir).isSymbolicLink()).toBe(false);
@@ -97,12 +97,12 @@ test.describe("Skill Studio Desktop E2E-04 (Isolated Sandbox)", () => {
       ).toBe(true);
 
       // Review migration plan and explicitly adopt locally modified asset
-      await verifiedCard.getByRole("button", { name: "预览并纳管..." }).click();
+      await verifiedCard.getByRole("button", { name: "预览并接入管理..." }).click();
       const dialog = window.getByRole("dialog", { name: "外部安装接管迁移计划" });
       await expect(dialog).toContainText("检测到本地修改，将保存为“我的修改版”");
       await expect(dialog).toContainText("adopt-rollback");
-      await dialog.getByRole("button", { name: "确认纳管到我的技能库" }).click();
-      await expect(window.getByText(/已完成纳管：code-review（我的修改版）/)).toBeVisible();
+      await dialog.getByRole("button", { name: "确认交由技能库管理" }).click();
+      await expect(window.getByText(/已交由技能库管理：code-review（我的修改版）/)).toBeVisible();
 
       expect(fs.lstatSync(verifiedLink).isSymbolicLink()).toBe(true);
       expect(fs.readlinkSync(verifiedLink)).not.toBe(cloneSkillDir);

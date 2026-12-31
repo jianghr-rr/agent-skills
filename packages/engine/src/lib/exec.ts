@@ -77,6 +77,17 @@ export function execFileSafe(
           return;
         }
 
+        if (errWithCode.killed) {
+          reject(
+            new StudioError(
+              "UPSTREAM_UNREACHABLE",
+              `网络或命令执行超时（超过 ${Math.round((options.timeoutMs ?? 30_000) / 1000)} 秒）：请检查本机访问 GitHub 的网络/代理设置后重试`,
+              { cause: error },
+            ),
+          );
+          return;
+        }
+
         reject(
           new StudioError("INTERNAL_ERROR", `命令执行失败 (${command}): ${error.message}`, {
             cause: error,

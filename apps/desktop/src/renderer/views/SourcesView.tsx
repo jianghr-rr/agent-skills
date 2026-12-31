@@ -94,14 +94,17 @@ export interface SourcesViewProps {
   readonly activeLibrary: RegisteredLibrary | null;
   readonly onDataMutated: () => Promise<void>;
   readonly onNavigateToAgents: (focusedAssetId?: AssetId) => void;
+  readonly onNavigateToLibrary?: () => void;
 }
 
 export function SourcesView(props: SourcesViewProps): ReactElement {
-  const { activeLibrary, onDataMutated, onNavigateToAgents } = props;
+  const { activeLibrary, onDataMutated, onNavigateToAgents, onNavigateToLibrary } = props;
+
+  const [lastCollectedAssetId, setLastCollectedAssetId] = useState<AssetId | undefined>(undefined);
+  const [lastCollectedCount, setLastCollectedCount] = useState(0);
 
   const [locatorInput, setLocatorInput] = useState("");
   const [defaultRefInput, setDefaultRefInput] = useState("");
-  const [followChecked, setFollowChecked] = useState(true);
 
   const [sources, setSources] = useState<SourceRecord[]>([]);
   const [discoveries, setDiscoveries] = useState<SourceDiscoveryItem[]>([]);
@@ -130,7 +133,9 @@ export function SourcesView(props: SourcesViewProps): ReactElement {
     }
     const [sourcesResp, discResp] = await Promise.all([
       window.skillStudio.invoke<SourceRecord[]>("source:list"),
-      window.skillStudio.invoke<SourceDiscoveryItem[]>("source:listDiscoveries"),
+      window.skillStudio.invoke<SourceDiscoveryItem[]>("source:listDiscoveries", {
+        includeCollected: true,
+      }),
     ]);
     if (reqSeq !== loadReqSeqRef.current) {
       return;
@@ -139,7 +144,13 @@ export function SourcesView(props: SourcesViewProps): ReactElement {
       setSources(sourcesResp.data);
     }
     if (discResp.ok && discResp.data) {
-      setDiscoveries(discResp.data);
+      const sorted = [...discResp.data].sort((a, b) => {
+        if (a.alreadyCollected !== b.alreadyCollected) {
+          return a.alreadyCollected ? 1 : -1;
+        }
+        return a.skillName.localeCompare(b.skillName);
+      });
+      setDiscoveries(sorted);
     }
   }, [activeLibrary]);
 
@@ -182,7 +193,7 @@ export function SourcesView(props: SourcesViewProps): ReactElement {
       setCandidateSkills(resp.data.discoveredSkills);
       setSelectedSubPaths([]);
       setStatusMessage(
-        `已识别来源 "${resp.data.normalizedLocator}"：发现 ${resp.data.discoveredSkills.length} 项技能（尚未收藏或开启）`,
+        `已预览 "${resp.data.normalizedLocator}"：发现 ${resp.data.discoveredSkills.length} 项技能（未保存来源，可直接在下方勾选加入技能库）`,
       );
     } finally {
       setBusy(false);
@@ -202,11 +213,11 @@ export function SourcesView(props: SourcesViewProps): ReactElement {
     try {
       const resp = await window.skillStudio.invoke<AddSourceResponse>("source:add", {
         locator: trimmed,
-        followed: followChecked,
+        followed: true,
         ...(defaultRefInput.trim() ? { defaultRef: defaultRefInput.trim() } : {}),
       });
       if (!resp.ok || !resp.data) {
-        setErrorMessage(resp.error?.message ?? "登记来源失败");
+        setErrorMessage(resp.error?.message ?? "添加来源失败");
         return;
       }
       setActiveCandidateLocator(resp.data.source.sourceId);
@@ -215,7 +226,7 @@ export function SourcesView(props: SourcesViewProps): ReactElement {
       setLocatorInput("");
       setDefaultRefInput("");
       setStatusMessage(
-        `已添加来源 ${resp.data.source.locator}（${resp.data.source.followed ? "已开启关注" : "未关注"}），发现 ${resp.data.discoveredSkills.length} 项技能，请按需勾选收藏`,
+        `已添加来源 ${resp.data.source.locator}，发现 ${resp.data.discoveredSkills.length} 项技能，请在下方勾选加入技能库`,
       );
       await loadSourcesAndDiscoveries();
       await onDataMutated();
@@ -261,6 +272,8 @@ export function SourcesView(props: SourcesViewProps): ReactElement {
   ): Promise<void> {
     setErrorMessage(null);
     setStatusMessage(null);
+    setLastCollectedCount(0);
+    setLastCollectedAssetId(undefined);
     setBusy(true);
     try {
       const planResp = await window.skillStudio.invoke<CollectPlanResponse>("collect:plan", {
@@ -311,8 +324,10 @@ export function SourcesView(props: SourcesViewProps): ReactElement {
       const collectedNames = execResp.data.assets.map((a) => a.skillName).join(", ");
       const warningNote = plan.warnings.length > 0 ? `（${plan.warnings.join("；")}）` : "";
       setStatusMessage(
-        `已收藏 ${execResp.data.assets.length} 项 Skill [${collectedNames}] 至我的技能库（尚未在任何 AI 工具中自动开启）${warningNote}`,
+        `已加入 ${execResp.data.assets.length} 项 Skill [${collectedNames}] 至我的技能库（尚未在任何 AI 工具中自动开启）${warningNote}`,
       );
+      setLastCollectedCount(execResp.data.assets.length);
+      setLastCollectedAssetId(execResp.data.assets[0]?.assetId);
       setSelectedSubPaths([]);
       await loadSourcesAndDiscoveries();
       await onDataMutated();
@@ -349,10 +364,9 @@ export function SourcesView(props: SourcesViewProps): ReactElement {
         setErrorMessage(resp.error?.message ?? "刷新关注来源失败");
         return;
       }
-      ++loadReqSeqRef.current;
-      setDiscoveries(resp.data.uncollectedDiscoveries);
+      await loadSourcesAndDiscoveries();
       setStatusMessage(
-        `已刷新 ${resp.data.refreshedSourceIds.length} 个关注来源，当前共有 ${resp.data.uncollectedDiscoveries.length} 项未收藏的新技能`,
+        `已刷新 ${resp.data.refreshedSourceIds.length} 个来源，当前共有 ${resp.data.uncollectedDiscoveries.length} 项待加入的新技能`,
       );
     } finally {
       setBusy(false);
@@ -374,8 +388,8 @@ export function SourcesView(props: SourcesViewProps): ReactElement {
       }
       setStatusMessage(
         nextFollowed
-          ? `已恢复关注来源：${source.locator}`
-          : `已取消关注来源：${source.locator}（之前收藏的技能仍可在更新中心检查更新）`,
+          ? `已开启新技能提醒：${source.locator}`
+          : `已暂停新技能提醒：${source.locator}（不影响已加入技能库的技能）`,
       );
       await loadSourcesAndDiscoveries();
     } finally {
@@ -387,7 +401,7 @@ export function SourcesView(props: SourcesViewProps): ReactElement {
     return (
       <div className="ag-card">
         <p className="ag-secondary" style={{ margin: 0 }}>
-          尚未打开本地技能库，请先在“概览”页创建或打开技能库后再添加来源与收藏技能。
+          尚未打开本地技能库，请先在“概览”页创建或打开技能库后再添加来源。
         </p>
       </div>
     );
@@ -410,15 +424,34 @@ export function SourcesView(props: SourcesViewProps): ReactElement {
       ) : null}
 
       {statusMessage ? (
-        <output className="ag-banner ag-banner--success">{statusMessage}</output>
+        <output className="ag-banner ag-banner--success">
+          <span>{statusMessage}</span>
+          {lastCollectedCount > 0 ? (
+            <div className="ag-row" style={{ flexShrink: 0 }}>
+              {onNavigateToLibrary ? (
+                <button type="button" onClick={onNavigateToLibrary} className="ag-btn ag-btn--sm">
+                  前往技能库查看
+                </button>
+              ) : null}
+              <button
+                type="button"
+                onClick={() => onNavigateToAgents(lastCollectedAssetId)}
+                className="ag-btn ag-btn--primary ag-btn--sm"
+              >
+                前往应用工具一键开启
+              </button>
+            </div>
+          ) : null}
+        </output>
       ) : null}
 
       <section aria-label="添加与识别来源" className="ag-card">
         <div className="ag-section-header">
           <div>
-            <h2 className="ag-section-title">添加 GitHub 仓库、本地文件夹或导入技能包</h2>
+            <h2 className="ag-section-title">添加技能来源（GitHub 仓库 / 本地文件夹）</h2>
             <p className="ag-section-subtitle">
-              关注、收藏与在工具里开启分三步独立控制：添加来源绝不会一股脑塞进您的工具目录，所有技能入库前都会先做安全体检。
+              两步完成：先添加并扫描来源，再勾选需要的技能加入技能库（入库前自动安全体检，绝不改动原目录，也不会自动安装到
+              AI 工具）。
             </p>
           </div>
           <button
@@ -452,31 +485,26 @@ export function SourcesView(props: SourcesViewProps): ReactElement {
               onChange={(e) => setDefaultRefInput(e.target.value)}
               placeholder="分支/Tag（可选）"
               className="ag-input ag-mono"
-              style={{ width: 150 }}
+              style={{ width: 140 }}
             />
           </div>
 
           <div className="ag-row-between">
-            <label className="ag-checkbox-label">
-              <input
-                type="checkbox"
-                checked={followChecked}
-                onChange={(e) => setFollowChecked(e.target.checked)}
-              />
-              <span>关注该来源（以后仓库新增了技能会提醒您，不会自动安装）</span>
-            </label>
+            <span className="ag-muted" style={{ fontSize: 12 }}>
+              添加后默认开启新技能提醒，可随时在下方列表暂停。
+            </span>
 
             <div className="ag-row">
               <button
                 type="button"
                 disabled={busy}
                 onClick={() => void handleInspectOnly()}
-                className="ag-btn"
+                className="ag-btn ag-btn--sm"
               >
-                仅识别可用 Skill
+                仅临时预览
               </button>
               <button type="submit" disabled={busy} className="ag-btn ag-btn--primary">
-                登记来源
+                添加并扫描
               </button>
             </div>
           </div>
@@ -487,7 +515,7 @@ export function SourcesView(props: SourcesViewProps): ReactElement {
         <section aria-label="按需勾选收藏面板" className="ag-card ag-card--accent">
           <div className="ag-section-header">
             <div>
-              <h2 className="ag-section-title">按需勾选要收进技能库的项</h2>
+              <h2 className="ag-section-title">勾选要加入技能库的项</h2>
               <p className="ag-section-subtitle">
                 已勾选 {selectedSubPaths.length} / {candidateSkills.length}{" "}
                 项（就算和库里已有技能重名，也会安全并存、不会互相覆盖）
@@ -500,7 +528,7 @@ export function SourcesView(props: SourcesViewProps): ReactElement {
                 onClick={() => void handleExecuteCollect(false)}
                 className="ag-btn ag-btn--primary"
               >
-                收藏所选 Skill
+                加入技能库
               </button>
               <button
                 type="button"
@@ -508,7 +536,7 @@ export function SourcesView(props: SourcesViewProps): ReactElement {
                 onClick={() => void handleExecuteCollect(true)}
                 className="ag-btn ag-btn--soft"
               >
-                收藏并前往启用
+                加入并去开启
               </button>
             </div>
           </div>
@@ -552,8 +580,13 @@ export function SourcesView(props: SourcesViewProps): ReactElement {
       ) : null}
 
       <section aria-label="已登记来源列表" className="ag-card">
-        <div className="ag-row-between">
-          <h2 className="ag-section-title">已登记来源（{sources.length}）</h2>
+        <div className="ag-section-header">
+          <div>
+            <h2 className="ag-section-title">我的来源（{sources.length}）</h2>
+            <p className="ag-section-subtitle">
+              点「挑选技能」可批量勾选加入技能库；「暂停提醒」仅停止新技能通知，不影响已入库技能。
+            </p>
+          </div>
           <button
             type="button"
             disabled={busy}
@@ -561,7 +594,7 @@ export function SourcesView(props: SourcesViewProps): ReactElement {
             className="ag-btn ag-btn--sm"
           >
             <StudioIcon name="refresh" size={13} />
-            <span>刷新关注发现</span>
+            <span>刷新新技能</span>
           </button>
         </div>
 
@@ -583,11 +616,16 @@ export function SourcesView(props: SourcesViewProps): ReactElement {
                         {source.type === "github" ? "GitHub 仓库" : "本地文件夹"}
                       </StatusBadge>
                       <StatusBadge tone={source.followed ? "success" : "neutral"}>
-                        {source.followed ? "关注中" : "已取消关注"}
+                        {source.followed ? "新技能提醒中" : "已暂停提醒"}
                       </StatusBadge>
                       {source.defaultRef ? (
                         <StatusBadge tone="primary" dot={false} mono>
                           分支: {source.defaultRef}
+                        </StatusBadge>
+                      ) : null}
+                      {source.rootSubPath ? (
+                        <StatusBadge tone="neutral" dot={false} mono>
+                          子目录: {source.rootSubPath}
                         </StatusBadge>
                       ) : null}
                     </div>
@@ -599,7 +637,7 @@ export function SourcesView(props: SourcesViewProps): ReactElement {
                       onClick={() => void handleInspectRegisteredSource(source)}
                       className="ag-btn ag-btn--sm"
                     >
-                      选择收藏项
+                      挑选技能
                     </button>
                     <button
                       type="button"
@@ -607,7 +645,7 @@ export function SourcesView(props: SourcesViewProps): ReactElement {
                       onClick={() => void handleToggleFollow(source)}
                       className="ag-btn ag-btn--sm"
                     >
-                      {source.followed ? "取消关注" : "开启关注"}
+                      {source.followed ? "暂停提醒" : "开启提醒"}
                     </button>
                   </div>
                 </div>
@@ -618,10 +656,18 @@ export function SourcesView(props: SourcesViewProps): ReactElement {
       </section>
 
       <section aria-label="关注来源新发现列表" className="ag-card">
-        <h2 className="ag-section-title">关注来源里尚未收藏的新技能（{discoveries.length} 项）</h2>
+        <div>
+          <h2 className="ag-section-title">
+            来源中的技能（共 {discoveries.length} 项 · 待加入{" "}
+            {discoveries.filter((d) => !d.alreadyCollected).length} 项）
+          </h2>
+          <p className="ag-section-subtitle">
+            未加入的技能排在前面，点「加入技能库」后会保留在列表中并标记为「已加入技能库」。
+          </p>
+        </div>
         {discoveries.length === 0 ? (
           <p className="ag-muted" style={{ margin: 0 }}>
-            当前已关注来源暂无尚未收藏的新技能。
+            当前没有已扫描到的来源技能。
           </p>
         ) : (
           <div className="ag-stack-sm">
@@ -632,21 +678,38 @@ export function SourcesView(props: SourcesViewProps): ReactElement {
               >
                 <div className="ag-row-between">
                   <div>
-                    <div className="ag-mono" style={{ fontWeight: 600, fontSize: 13.5 }}>
-                      {disc.skillName}
+                    <div className="ag-row" style={{ gap: 8 }}>
+                      <span className="ag-mono" style={{ fontWeight: 600, fontSize: 13.5 }}>
+                        {disc.skillName}
+                      </span>
+                      {disc.alreadyCollected ? (
+                        <StatusBadge tone="success">已加入技能库</StatusBadge>
+                      ) : null}
                     </div>
                     <div className="ag-muted ag-mono" style={{ marginTop: 2 }}>
                       来源: {disc.sourceLocator} ({disc.skillSubPath})
                     </div>
                   </div>
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => void handleCollectSingleDiscovery(disc)}
-                    className="ag-btn ag-btn--primary ag-btn--sm"
-                  >
-                    收藏此项
-                  </button>
+                  {disc.alreadyCollected ? (
+                    onNavigateToLibrary ? (
+                      <button
+                        type="button"
+                        onClick={onNavigateToLibrary}
+                        className="ag-btn ag-btn--sm"
+                      >
+                        去技能库查看
+                      </button>
+                    ) : null
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => void handleCollectSingleDiscovery(disc)}
+                      className="ag-btn ag-btn--primary ag-btn--sm"
+                    >
+                      加入技能库
+                    </button>
+                  )}
                 </div>
               </div>
             ))}

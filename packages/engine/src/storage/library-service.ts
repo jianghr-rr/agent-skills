@@ -276,3 +276,67 @@ export function switchActiveLibrary(
     return switched;
   });
 }
+
+export interface RenameLibraryInput {
+  readonly libraryId: LibraryId;
+  readonly name: string;
+  readonly nowIso?: string;
+}
+
+/**
+ * Rename a registered local skill library, updating both its L1 manifest (`skill-studio.library.json`)
+ * and the L3 SQLite registry (`registered_libraries.display_name`).
+ */
+export function renameLibrary(
+  ctx: StudioEngineContext,
+  input: RenameLibraryInput,
+): RegisteredLibrary {
+  const displayName = input.name.trim();
+  if (!displayName || displayName.length > 100) {
+    throw new StudioError("INVALID_ARGUMENT", "技能库名称不能为空且不能超过 100 个字符");
+  }
+
+  const store = ctx.getExistingSqliteStoreOrNull();
+  if (!store) {
+    throw new StudioError("NOT_FOUND", `尚未登记任何本地资产库，无法重命名 "${input.libraryId}"`);
+  }
+
+  const target = store.getLibraryById(input.libraryId);
+  if (!target) {
+    throw new StudioError("NOT_FOUND", `未找到已登记的资产库: "${input.libraryId}"`);
+  }
+
+  if (!fs.existsSync(target.rootPath) || !hasLibraryManifest(target.rootPath)) {
+    throw new StudioError(
+      "NOT_FOUND",
+      `资产库目录或清单文件不存在，无法更新名称: "${target.rootPath}"`,
+    );
+  }
+
+  const manifest = readLibraryManifest(target.rootPath);
+  const nowIso = input.nowIso ?? new Date().toISOString();
+
+  if (ctx.dryRun) {
+    return {
+      ...target,
+      displayName,
+    };
+  }
+
+  return ctx.withWriteLockSync(() => {
+    writeLibraryManifest(target.rootPath, {
+      ...manifest,
+      name: displayName,
+    });
+    const updated = ctx.sqliteStore.renameLibrary(target.libraryId, displayName);
+    ctx.sqliteStore.appendOperationLog({
+      libraryId: target.libraryId,
+      operation: "library:rename",
+      targetId: target.rootPath,
+      status: "ok",
+      summary: `重命名资产库 "${target.displayName}" -> "${displayName}"`,
+      nowIso,
+    });
+    return updated;
+  });
+}

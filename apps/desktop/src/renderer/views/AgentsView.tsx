@@ -18,6 +18,7 @@ import {
 import { PresetManagerPanel } from "../components/PresetManagerPanel";
 import { type SemanticBadgeTone, StatusBadge, StudioIcon } from "../components/StudioIcons";
 import { TechnicalDetailsDisclosure } from "../components/TechnicalDetailsDisclosure";
+import { StudioSelect } from "../components/ui";
 import { HOST_DISPLAY_NAMES, OWNERSHIP_LABELS, OWNERSHIP_TONES } from "./OverviewView";
 
 interface DetectedHostItem {
@@ -43,6 +44,41 @@ interface PendingEnablementRequest {
   readonly scope: StudioHostScope;
   readonly projectDir?: string;
   readonly mode: "stable" | "dev";
+}
+
+interface ProjectSpecKitStatusView {
+  readonly projectDir: string;
+  readonly configured: boolean;
+  readonly hasSpecifyDir: boolean;
+  readonly hasProjectWrapper: boolean;
+  readonly codexAntigravitySkillCount: number;
+  readonly claudeSkillCount: number;
+  readonly runner: {
+    readonly kind: "project-wrapper" | "specify-cli" | "uvx" | "missing";
+    readonly command: string | null;
+    readonly label: string;
+  };
+}
+
+interface ProjectSpecKitSetupPlanView {
+  readonly projectDir: string;
+  readonly includeClaude: boolean;
+  readonly alreadyConfigured: boolean;
+  readonly canExecute: boolean;
+  readonly blockReason: string | null;
+  readonly runner: {
+    readonly kind: "project-wrapper" | "specify-cli" | "uvx" | "missing";
+    readonly command: string | null;
+    readonly label: string;
+  };
+  readonly commands: ReadonlyArray<{
+    readonly command: string;
+    readonly args: readonly string[];
+    readonly display: string;
+    readonly summary: string;
+  }>;
+  readonly notes: readonly string[];
+  readonly planDigest: string;
 }
 
 const ENABLE_STATE_LABELS: Readonly<Record<HostEnablementEvaluation["enableState"], string>> = {
@@ -97,10 +133,11 @@ export interface AgentsViewProps {
   readonly activeLibrary: RegisteredLibrary | null;
   readonly initialFocusedAssetId?: AssetId | null;
   readonly onDataMutated: () => Promise<void>;
+  readonly onNavigate?: (target: "sources" | "library") => void;
 }
 
 export function AgentsView(props: AgentsViewProps): ReactElement {
-  const { activeLibrary, initialFocusedAssetId, onDataMutated } = props;
+  const { activeLibrary, initialFocusedAssetId, onDataMutated, onNavigate } = props;
 
   const [matrix, setMatrix] = useState<HostMatrixResponse | null>(null);
 
@@ -115,6 +152,13 @@ export function AgentsView(props: AgentsViewProps): ReactElement {
 
   const [pendingRequest, setPendingRequest] = useState<PendingEnablementRequest | null>(null);
   const [activePlan, setActivePlan] = useState<EnablementPlanViewData | null>(null);
+  const [projectSpecKitStatuses, setProjectSpecKitStatuses] = useState<
+    Record<string, ProjectSpecKitStatusView>
+  >({});
+  const [specKitModalProject, setSpecKitModalProject] = useState<RegisteredProject | null>(null);
+  const [specKitIncludeClaude, setSpecKitIncludeClaude] = useState(true);
+  const [specKitPlan, setSpecKitPlan] = useState<ProjectSpecKitSetupPlanView | null>(null);
+  const [specKitBusy, setSpecKitBusy] = useState(false);
 
   const [busy, setBusy] = useState(false);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
@@ -138,6 +182,29 @@ export function AgentsView(props: AgentsViewProps): ReactElement {
       if (firstProject) {
         setSelectedProjectDir((prev) => prev || firstProject.rootPath);
       }
+
+      if (nextMatrix.projects.length > 0) {
+        const statusEntries = await Promise.all(
+          nextMatrix.projects.map(async (proj) => {
+            const stResp = await window.skillStudio.invoke<ProjectSpecKitStatusView>(
+              "project:inspectSpecKit",
+              { projectDir: proj.rootPath },
+            );
+            return stResp.ok && stResp.data ? ([proj.rootPath, stResp.data] as const) : null;
+          }),
+        );
+        if (reqSeq === matrixReqSeqRef.current) {
+          const nextStatuses: Record<string, ProjectSpecKitStatusView> = {};
+          for (const entry of statusEntries) {
+            if (entry) {
+              nextStatuses[entry[0]] = entry[1];
+            }
+          }
+          setProjectSpecKitStatuses(nextStatuses);
+        }
+      } else {
+        setProjectSpecKitStatuses({});
+      }
     }
   }, []);
 
@@ -150,6 +217,74 @@ export function AgentsView(props: AgentsViewProps): ReactElement {
       setSelectedAssetId(initialFocusedAssetId);
     }
   }, [initialFocusedAssetId]);
+
+  async function handleOpenSpecKitModal(
+    project: RegisteredProject,
+    includeClaude = true,
+  ): Promise<void> {
+    setErrorMessage(null);
+    setSpecKitModalProject(project);
+    setSpecKitIncludeClaude(includeClaude);
+    setSpecKitPlan(null);
+    setSpecKitBusy(true);
+    try {
+      const resp = await window.skillStudio.invoke<ProjectSpecKitSetupPlanView>(
+        "project:planSpecKitSetup",
+        {
+          projectDir: project.rootPath,
+          includeClaude,
+        },
+      );
+      if (!resp.ok || !resp.data) {
+        setErrorMessage(resp.error?.message ?? "生成项目 Spec Kit 配置预览失败");
+        setSpecKitModalProject(null);
+        return;
+      }
+      setSpecKitPlan(resp.data);
+    } finally {
+      setSpecKitBusy(false);
+    }
+  }
+
+  async function handleToggleSpecKitClaude(nextIncludeClaude: boolean): Promise<void> {
+    if (!specKitModalProject) {
+      return;
+    }
+    await handleOpenSpecKitModal(specKitModalProject, nextIncludeClaude);
+  }
+
+  async function handleConfirmSpecKitSetup(): Promise<void> {
+    if (!specKitModalProject || !specKitPlan?.canExecute) {
+      return;
+    }
+    setErrorMessage(null);
+    setStatusMessage(null);
+    setSpecKitBusy(true);
+    try {
+      const resp = await window.skillStudio.invoke<{
+        executed: boolean;
+        executedCommands: string[];
+      }>("project:executeSpecKitSetup", {
+        projectDir: specKitModalProject.rootPath,
+        includeClaude: specKitIncludeClaude,
+        planDigest: specKitPlan.planDigest,
+      });
+      if (!resp.ok || !resp.data) {
+        setErrorMessage(resp.error?.message ?? "为项目配置 Spec Kit 失败");
+        return;
+      }
+      const projectName = specKitModalProject.displayName;
+      setSpecKitModalProject(null);
+      setSpecKitPlan(null);
+      await loadMatrix();
+      await onDataMutated();
+      setStatusMessage(
+        `已为项目「${projectName}」配置 Spec Kit（共执行 ${resp.data.executedCommands.length} 步），打开该项目即可直接使用 /speckit-*`,
+      );
+    } finally {
+      setSpecKitBusy(false);
+    }
+  }
 
   async function handlePickProjectDir(): Promise<void> {
     const resp = await window.skillStudio.invoke<{
@@ -442,7 +577,7 @@ export function AgentsView(props: AgentsViewProps): ReactElement {
 
       {activeLibrary ? (
         <>
-          <section aria-label="多宿主精细启停控制" className="ag-card">
+          <section aria-label="AI 工具精细启停控制" className="ag-card">
             <div>
               <h2 className="ag-section-title">按 AI 工具与项目开启或关闭技能</h2>
               <p className="ag-section-subtitle">
@@ -451,78 +586,93 @@ export function AgentsView(props: AgentsViewProps): ReactElement {
             </div>
 
             {assets.length === 0 ? (
-              <p className="ag-muted" style={{ margin: 0 }}>
-                当前技能库还没有技能，请先在“技能库”新建或在“来源”页收藏技能。
-              </p>
+              <div className="ag-stack-sm">
+                <p className="ag-muted" style={{ margin: 0 }}>
+                  当前技能库还没有技能，请先在“来源”页收藏技能，或在“技能库”新建自研技能。
+                </p>
+                {onNavigate ? (
+                  <div className="ag-row">
+                    <button
+                      type="button"
+                      onClick={() => onNavigate("sources")}
+                      className="ag-btn ag-btn--primary ag-btn--sm"
+                    >
+                      前往来源页收藏
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onNavigate("library")}
+                      className="ag-btn ag-btn--sm"
+                    >
+                      前往技能库新建
+                    </button>
+                  </div>
+                ) : null}
+              </div>
             ) : (
               <div className="ag-stack-sm">
                 <div className="ag-row" style={{ alignItems: "flex-end" }}>
-                  <label className="ag-field" style={{ flex: 1, minWidth: 240 }}>
+                  <div className="ag-field" style={{ flex: 1, minWidth: 240 }}>
                     <span className="ag-field__label">选择要设置的技能</span>
-                    <select
+                    <StudioSelect
                       aria-label="选择目标受管资产"
                       value={selectedAssetId}
-                      onChange={(e) => setSelectedAssetId(e.target.value)}
-                      className="ag-select"
-                    >
-                      {assets.map((asset) => (
-                        <option key={asset.assetId} value={asset.assetId}>
-                          {formatAssetOptionLabel(asset, nameCounts.get(asset.skillName) ?? 1)}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
+                      onValueChange={setSelectedAssetId}
+                      options={assets.map((asset) => ({
+                        value: asset.assetId,
+                        label: formatAssetOptionLabel(asset, nameCounts.get(asset.skillName) ?? 1),
+                      }))}
+                    />
+                  </div>
 
-                  <label className="ag-field">
+                  <div className="ag-field">
                     <span className="ag-field__label">生效范围</span>
-                    <select
+                    <StudioSelect<StudioHostScope>
                       aria-label="选择安装作用域"
                       value={scope}
-                      onChange={(e) => {
-                        const nextScope = e.target.value as StudioHostScope;
+                      onValueChange={(nextScope) => {
                         setScope(nextScope);
                         if (nextScope === "global") {
                           setEnableMode("stable");
                         }
                       }}
-                      className="ag-select"
-                    >
-                      <option value="global">所有项目通用（全局）</option>
-                      <option value="project">仅指定项目</option>
-                    </select>
-                  </label>
+                      options={[
+                        { value: "global", label: "所有项目通用（全局）" },
+                        { value: "project", label: "仅指定项目" },
+                      ]}
+                    />
+                  </div>
 
                   {scope === "project" ? (
                     <>
-                      <label className="ag-field" style={{ minWidth: 220 }}>
+                      <div className="ag-field" style={{ minWidth: 220 }}>
                         <span className="ag-field__label">目标项目</span>
-                        <select
+                        <StudioSelect
                           aria-label="选择目标项目"
                           value={selectedProjectDir}
-                          onChange={(e) => setSelectedProjectDir(e.target.value)}
-                          className="ag-select"
-                        >
-                          <option value="">-- 请选择下方已添加的项目 --</option>
-                          {projects.map((p) => (
-                            <option key={p.projectId} value={p.rootPath}>
-                              {p.displayName}
-                            </option>
-                          ))}
-                        </select>
-                      </label>
+                          onValueChange={setSelectedProjectDir}
+                          options={[
+                            { value: "", label: "-- 请选择下方已添加的项目 --" },
+                            ...projects.map((p) => ({
+                              value: p.rootPath,
+                              label: p.displayName,
+                            })),
+                          ]}
+                        />
+                      </div>
 
-                      <label className="ag-field">
+                      <div className="ag-field">
                         <span className="ag-field__label">使用版本</span>
-                        <select
+                        <StudioSelect<"stable" | "dev">
                           aria-label="选择启用模式"
                           value={enableMode}
-                          onChange={(e) => setEnableMode(e.target.value as "stable" | "dev")}
-                          className="ag-select"
-                        >
-                          <option value="stable">正式稳定版</option>
-                          <option value="dev">草稿实时调试</option>
-                        </select>
-                      </label>
+                          onValueChange={setEnableMode}
+                          options={[
+                            { value: "stable", label: "正式稳定版" },
+                            { value: "dev", label: "草稿实时调试" },
+                          ]}
+                        />
+                      </div>
                     </>
                   ) : null}
                 </div>
@@ -540,7 +690,7 @@ export function AgentsView(props: AgentsViewProps): ReactElement {
                         >
                           <input
                             type="checkbox"
-                            aria-label={`勾选目标宿主 ${hostId}`}
+                            aria-label={`勾选目标 AI 工具 ${hostId}`}
                             checked={selectedHosts.includes(hostId)}
                             onChange={() => toggleHostTarget(hostId)}
                           />
@@ -625,32 +775,73 @@ export function AgentsView(props: AgentsViewProps): ReactElement {
 
         {projects.length > 0 ? (
           <div className="ag-stack-sm">
-            {projects.map((proj) => (
-              <div key={proj.projectId} className="ag-subcard">
-                <div className="ag-row-between">
-                  <div>
-                    <strong>{proj.displayName}</strong>
-                    <TechnicalDetailsDisclosure
-                      summaryLabel="查看项目文件夹路径"
-                      items={[{ label: "项目目录", value: proj.rootPath }]}
-                    />
+            {projects.map((proj) => {
+              const skStatus = projectSpecKitStatuses[proj.rootPath];
+              const fullyReady =
+                Boolean(skStatus?.hasSpecifyDir) &&
+                (skStatus?.codexAntigravitySkillCount ?? 0) > 0 &&
+                (skStatus?.claudeSkillCount ?? 0) > 0;
+              const partiallyReady = Boolean(skStatus?.configured) && !fullyReady;
+              return (
+                <div key={proj.projectId} className="ag-subcard">
+                  <div className="ag-row-between">
+                    <div style={{ flex: 1, minWidth: 0 }}>
+                      <div className="ag-row" style={{ gap: 8, flexWrap: "wrap" }}>
+                        <strong>{proj.displayName}</strong>
+                        {skStatus ? (
+                          fullyReady ? (
+                            <StatusBadge tone="success">
+                              Spec Kit 已就绪（Codex/Antigravity{" "}
+                              {skStatus.codexAntigravitySkillCount} · Claude{" "}
+                              {skStatus.claudeSkillCount}）
+                            </StatusBadge>
+                          ) : partiallyReady ? (
+                            <StatusBadge tone="primary">
+                              Spec Kit 已配置（Codex/Antigravity{" "}
+                              {skStatus.codexAntigravitySkillCount} · Claude{" "}
+                              {skStatus.claudeSkillCount}）
+                            </StatusBadge>
+                          ) : (
+                            <StatusBadge tone="neutral" dot={false}>
+                              未配置 Spec Kit
+                            </StatusBadge>
+                          )
+                        ) : null}
+                      </div>
+                      <TechnicalDetailsDisclosure
+                        summaryLabel="查看项目文件夹路径"
+                        items={[{ label: "项目目录", value: proj.rootPath }]}
+                      />
+                    </div>
+                    <div className="ag-row" style={{ flexShrink: 0 }}>
+                      {!fullyReady ? (
+                        <button
+                          type="button"
+                          disabled={busy || specKitBusy}
+                          onClick={() => void handleOpenSpecKitModal(proj, true)}
+                          className="ag-btn ag-btn--sm ag-btn--soft"
+                        >
+                          {partiallyReady ? "补齐 Spec Kit 集成..." : "配置 Spec Kit..."}
+                        </button>
+                      ) : null}
+                      <button
+                        type="button"
+                        disabled={busy || specKitBusy}
+                        onClick={() => void handleUnregisterProject(proj.projectId)}
+                        className="ag-btn ag-btn--sm"
+                      >
+                        移除登记
+                      </button>
+                    </div>
                   </div>
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => void handleUnregisterProject(proj.projectId)}
-                    className="ag-btn ag-btn--sm"
-                  >
-                    移除登记
-                  </button>
                 </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         ) : null}
       </section>
 
-      <section aria-label="宿主与项目现场安装状态面板" className="ag-card">
+      <section aria-label="AI 工具与项目现场安装状态面板" className="ag-card">
         <div className="ag-section-header">
           <div>
             <h2 className="ag-section-title">
@@ -677,7 +868,7 @@ export function AgentsView(props: AgentsViewProps): ReactElement {
           </p>
         ) : (
           <div className="ag-table-wrap">
-            <table aria-label="宿主与项目启用状态矩阵" className="ag-table">
+            <table aria-label="AI 工具与项目启用状态矩阵" className="ag-table">
               <thead>
                 <tr>
                   <th>AI 工具 / 共用关系</th>
@@ -737,7 +928,7 @@ export function AgentsView(props: AgentsViewProps): ReactElement {
                           <StatusBadge tone={ENABLE_STATE_TONES[ev.enableState]}>
                             {ENABLE_STATE_LABELS[ev.enableState]}
                           </StatusBadge>
-                          <StatusBadge tone={loadInfo.tone}>宿主加载：{loadInfo.label}</StatusBadge>
+                          <StatusBadge tone={loadInfo.tone}>工具识别：{loadInfo.label}</StatusBadge>
                         </div>
                       </td>
                       <td>
@@ -792,6 +983,102 @@ export function AgentsView(props: AgentsViewProps): ReactElement {
           onConfirmExecute={handleConfirmExecutePlan}
           onConfirmSwitchAndExecute={handleConfirmSwitchAndExecute}
         />
+      ) : null}
+
+      {specKitModalProject ? (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="为项目配置 Spec Kit"
+          className="ag-modal-backdrop"
+        >
+          <div className="ag-modal">
+            <h3 className="ag-modal__title">
+              为项目配置 Spec Kit：<code>{specKitModalProject.displayName}</code>
+            </h3>
+            <div className="ag-subcard" style={{ fontSize: 12.5 }}>
+              <div>
+                目标目录：<code className="ag-break-all">{specKitModalProject.rootPath}</code>
+              </div>
+              {specKitPlan ? (
+                <div className="ag-muted" style={{ marginTop: 4 }}>
+                  执行工具：{specKitPlan.runner.label}
+                </div>
+              ) : null}
+            </div>
+
+            <label className="ag-checkbox-label">
+              <input
+                type="checkbox"
+                disabled={specKitBusy}
+                checked={specKitIncludeClaude}
+                onChange={(e) => void handleToggleSpecKitClaude(e.target.checked)}
+              />
+              <span>
+                同时安装 Claude Code 集成（<code>.claude/skills/speckit-*</code>）；Codex 与
+                Antigravity 默认通过 <code>.agents/skills/speckit-*</code> 原生共享
+              </span>
+            </label>
+
+            {specKitBusy && !specKitPlan ? (
+              <p className="ag-muted" style={{ margin: 0 }}>
+                正在生成配置预览...
+              </p>
+            ) : null}
+
+            {specKitPlan?.blockReason ? (
+              <div role="alert" className="ag-banner ag-banner--danger" style={{ fontSize: 12.5 }}>
+                <span>{specKitPlan.blockReason}</span>
+              </div>
+            ) : null}
+
+            {specKitPlan && specKitPlan.commands.length > 0 ? (
+              <div className="ag-stack-sm">
+                <strong style={{ fontSize: 12.5 }}>
+                  即将执行的命令（共 {specKitPlan.commands.length} 步）：
+                </strong>
+                {specKitPlan.commands.map((cmd) => (
+                  <div key={cmd.display} className="ag-subcard" style={{ fontSize: 12 }}>
+                    <div style={{ fontWeight: 600 }}>{cmd.summary}</div>
+                    <code className="ag-muted ag-break-all" style={{ marginTop: 3 }}>
+                      {cmd.display}
+                    </code>
+                  </div>
+                ))}
+              </div>
+            ) : null}
+
+            {specKitPlan && specKitPlan.notes.length > 0 ? (
+              <ul className="ag-secondary" style={{ margin: 0, paddingLeft: 18, fontSize: 12 }}>
+                {specKitPlan.notes.map((note) => (
+                  <li key={note}>{note}</li>
+                ))}
+              </ul>
+            ) : null}
+
+            <div className="ag-modal__footer">
+              <button
+                type="button"
+                disabled={specKitBusy}
+                onClick={() => {
+                  setSpecKitModalProject(null);
+                  setSpecKitPlan(null);
+                }}
+                className="ag-btn"
+              >
+                取消
+              </button>
+              <button
+                type="button"
+                disabled={specKitBusy || !specKitPlan?.canExecute}
+                onClick={() => void handleConfirmSpecKitSetup()}
+                className="ag-btn ag-btn--primary"
+              >
+                {specKitBusy ? "正在配置 Spec Kit..." : "确认执行配置"}
+              </button>
+            </div>
+          </div>
+        </div>
       ) : null}
     </div>
   );

@@ -239,7 +239,11 @@ export function runHealthDoctor(
     }
 
     // 4. Duplicate physical copies across multiple host directories
-    if (externalDirs.length >= 2) {
+    // Skip project-scoped `speckit-*` dual integrations (`.agents/skills/` + `.claude/skills/`),
+    // which are intentionally maintained as separate manifests by `specify-cli`.
+    const isProjectSpeckitDualIntegration =
+      skillName.startsWith("speckit-") && externalDirs.every((e) => e.scope === "project");
+    if (externalDirs.length >= 2 && !isProjectSpeckitDualIntegration) {
       const distinctPhysicalPaths = new Set(
         externalDirs.map((e) => e.resolvedRealPath ?? e.installPath),
       );

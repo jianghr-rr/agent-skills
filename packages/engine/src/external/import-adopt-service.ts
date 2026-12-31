@@ -18,11 +18,13 @@ import {
   type SkillAuditReport,
   SkillNameSchema,
   StudioError,
+  type StudioHostId,
 } from "@skill-studio/shared";
 import { rewriteSkillFrontmatterNameIfNeeded } from "../authoring/editor-service.js";
 import { validateManagedSkillDirectory } from "../authoring/snapshot-service.js";
 import type { StudioEngineContext } from "../context.js";
 import { auditSkillDirectory } from "../diagnostics/skill-audit-service.js";
+import { scanInstallations } from "../hosts/host-scanner.js";
 import {
   copyDirectorySafeSync,
   isPathInside,
@@ -44,6 +46,8 @@ import {
   computeExternalContentTreeSha256,
   EXTERNAL_CONTENT_EXCLUDES,
   inspectExternalProvenance,
+  isProtectedSystemPath,
+  isProtectedToolSkillName,
 } from "./provenance-analyzer.js";
 
 export type ExternalResultingKind = "external" | "adapted";
@@ -297,18 +301,41 @@ export async function importExternalCopy(
   const library = requireLibrary(ctx);
   const info = await inspectExternalProvenance(ctx, { installPath: input.installPath });
 
-  if (info.adoptableStatus === "blocked-protected") {
-    throw new StudioError("PROTECTED_TARGET", `拒绝导入受保护资产: "${info.installPath}"`, {
-      details: { installPath: info.installPath, blockReason: info.blockReason },
-    });
-  }
   if (info.entryKind === "broken-external-symlink" || !info.resolvedRealPath) {
     throw new StudioError("CONFLICT_BLOCKED", `失效外部软链接无可导入内容: "${info.installPath}"`);
   }
 
-  const skillName = SkillNameSchema.parse((input.skillName ?? info.detectedSkillName).trim());
+  const requestedSkillName = input.skillName?.trim();
+  if (info.adoptableStatus === "blocked-protected") {
+    if (isProtectedSystemPath(info.installPath, info.resolvedRealPath)) {
+      throw new StudioError("PROTECTED_TARGET", `拒绝导入受保护系统路径: "${info.installPath}"`, {
+        details: { installPath: info.installPath, blockReason: info.blockReason },
+      });
+    }
+    if (!requestedSkillName || isProtectedToolSkillName(requestedSkillName)) {
+      throw new StudioError(
+        "PROTECTED_TARGET",
+        `受保护工具技能 "${info.detectedSkillName}" 禁止原名导入，请指定不以 speckit- 开头的新技能名作为二改副本`,
+        {
+          details: {
+            installPath: info.installPath,
+            blockReason: info.blockReason,
+            requiresRenameForFork: true,
+          },
+        },
+      );
+    }
+  }
+
+  const skillName = SkillNameSchema.parse(requestedSkillName || info.detectedSkillName.trim());
+  if (isProtectedToolSkillName(skillName)) {
+    throw new StudioError("PROTECTED_TARGET", `目标技能名不允许使用受保护前缀: "${skillName}"`, {
+      details: { installPath: info.installPath, skillName },
+    });
+  }
+
   const audit = auditSkillDirectory(info.resolvedRealPath, {
-    expectedSkillName: skillName,
+    expectedSkillName: info.detectedSkillName,
     isExternal: true,
   });
   if (audit.highestLevel === "fatal") {
@@ -724,5 +751,230 @@ export async function executeAdopt(
         { cause: error, details: { rolledBack: true, installPath: info.installPath } },
       );
     }
+  });
+}
+
+export interface RemoveBrokenExternalSymlinksOptions {
+  readonly installPaths: readonly string[];
+}
+
+export interface RemovedBrokenExternalSymlinkItem {
+  readonly installPath: string;
+  readonly skillName: string;
+  readonly hostId: StudioHostId;
+  readonly scope: "global" | "project";
+  readonly linkTarget: string | null;
+}
+
+export interface RemoveBrokenExternalSymlinksResult {
+  readonly removed: RemovedBrokenExternalSymlinkItem[];
+  readonly skipped: Array<{ readonly installPath: string; readonly reason: string }>;
+}
+
+/**
+ * Explicitly remove one or more dangling external symlinks (`broken-external-symlink`)
+ * after strict upfront ownership & live filesystem verification.
+ * Never deletes directories, regular files, valid symlinks, or managed symlinks.
+ */
+export function removeBrokenExternalSymlinks(
+  ctx: StudioEngineContext,
+  options: RemoveBrokenExternalSymlinksOptions,
+): RemoveBrokenExternalSymlinksResult {
+  const uniquePaths: string[] = [];
+  const seen = new Set<string>();
+  for (const rawPath of options.installPaths) {
+    const trimmed = rawPath.trim();
+    if (!trimmed) {
+      continue;
+    }
+    const resolved = path.resolve(trimmed);
+    if (!seen.has(resolved)) {
+      seen.add(resolved);
+      uniquePaths.push(resolved);
+    }
+  }
+  if (uniquePaths.length === 0) {
+    throw new StudioError("INVALID_ARGUMENT", "请至少指定一个待删除的失效外部连接路径");
+  }
+
+  return ctx.withWriteLockSync(() => {
+    const scan = scanInstallations(ctx, { allTargets: true });
+    const allByPath = new Map<string, (typeof scan.evaluations)[number]>();
+    const brokenByPath = new Map<string, (typeof scan.evaluations)[number]>();
+
+    for (const ev of scan.evaluations) {
+      const norm = path.resolve(ev.installPath);
+      allByPath.set(norm, ev);
+      if (ev.ownership === "broken-external-symlink") {
+        brokenByPath.set(norm, ev);
+      }
+    }
+
+    const toUnlink: Array<(typeof scan.evaluations)[number]> = [];
+    const skipped: Array<{ readonly installPath: string; readonly reason: string }> = [];
+
+    // Validate all targets before performing any unlink
+    for (const normPath of uniquePaths) {
+      const brokenEv = brokenByPath.get(normPath);
+      if (!brokenEv) {
+        const otherEv = allByPath.get(normPath);
+        if (otherEv) {
+          throw new StudioError(
+            "CONFLICT_BLOCKED",
+            `目标不是“原文件已丢失的外部连接”（当前状态：${otherEv.ownership}），拒绝删除: "${normPath}"`,
+          );
+        }
+        const st = fs.lstatSync(normPath, { throwIfNoEntry: false });
+        if (!st) {
+          skipped.push({ installPath: normPath, reason: "目标已不存在，无需删除" });
+          continue;
+        }
+        throw new StudioError(
+          "CONFLICT_BLOCKED",
+          `目标不在已扫描的失效外部连接清单中，拒绝删除: "${normPath}"`,
+        );
+      }
+
+      const st = fs.lstatSync(brokenEv.installPath, { throwIfNoEntry: false });
+      if (!st) {
+        skipped.push({ installPath: brokenEv.installPath, reason: "目标已不存在，无需删除" });
+        continue;
+      }
+      if (!st.isSymbolicLink()) {
+        throw new StudioError(
+          "CONFLICT_BLOCKED",
+          `目标不是软链接，拒绝删除: "${brokenEv.installPath}"`,
+        );
+      }
+      if (fs.existsSync(brokenEv.installPath)) {
+        throw new StudioError(
+          "CONFLICT_BLOCKED",
+          `软链接指向的原文件当前存在，并非失效连接，拒绝删除: "${brokenEv.installPath}"`,
+        );
+      }
+      toUnlink.push(brokenEv);
+    }
+
+    const removed: RemovedBrokenExternalSymlinkItem[] = [];
+    for (const ev of toUnlink) {
+      fs.unlinkSync(ev.installPath);
+      removed.push({
+        installPath: ev.installPath,
+        skillName: ev.skillName,
+        hostId: ev.hostId,
+        scope: ev.scope,
+        linkTarget: ev.linkTarget,
+      });
+    }
+
+    return { removed, skipped };
+  });
+}
+
+export interface RemoveExternalInstallationOptions {
+  readonly installPath: string;
+}
+
+export interface RemoveExternalInstallationResult {
+  readonly removed: boolean;
+  readonly installPath: string;
+  readonly skillName: string;
+  readonly hostId: StudioHostId;
+  readonly scope: "global" | "project";
+  readonly entryKind: "external-symlink" | "external-directory" | "broken-external-symlink";
+  readonly linkTarget: string | null;
+}
+
+/**
+ * Explicitly remove a single unmanaged external installation (`external-symlink`,
+ * `external-directory`, or `broken-external-symlink`) inside a scanned host directory.
+ * For symlinks, ONLY the symlink itself is unlinked (target directory is never touched).
+ * Strictly blocks Skill Studio managed links, protected `speckit-*` tools, and outside paths.
+ */
+export function removeExternalInstallation(
+  ctx: StudioEngineContext,
+  options: RemoveExternalInstallationOptions,
+): RemoveExternalInstallationResult {
+  const trimmed = options.installPath.trim();
+  if (!trimmed) {
+    throw new StudioError("INVALID_ARGUMENT", "请指定待移除的外部安装路径");
+  }
+  const normPath = path.resolve(trimmed);
+
+  return ctx.withWriteLockSync(() => {
+    const scan = scanInstallations(ctx, { allTargets: true });
+    const matched = scan.evaluations.find((ev) => path.resolve(ev.installPath) === normPath);
+
+    if (!matched) {
+      throw new StudioError(
+        "CONFLICT_BLOCKED",
+        `目标不在已扫描的 AI 工具安装清单中，拒绝删除: "${normPath}"`,
+      );
+    }
+
+    if (matched.skillName.startsWith("speckit-")) {
+      throw new StudioError(
+        "CONFLICT_BLOCKED",
+        `受保护的研发工具技能 "${matched.skillName}" 禁止通过外部清理删除`,
+      );
+    }
+
+    if (
+      matched.ownership !== "external-symlink" &&
+      matched.ownership !== "external-directory" &&
+      matched.ownership !== "broken-external-symlink"
+    ) {
+      throw new StudioError(
+        "CONFLICT_BLOCKED",
+        `目标属于 Skill Studio 受管安装（${matched.ownership}），请通过技能启停管理而非外部删除: "${matched.installPath}"`,
+      );
+    }
+
+    const st = fs.lstatSync(matched.installPath, { throwIfNoEntry: false });
+    if (!st) {
+      return {
+        removed: false,
+        installPath: matched.installPath,
+        skillName: matched.skillName,
+        hostId: matched.hostId,
+        scope: matched.scope,
+        entryKind: matched.ownership,
+        linkTarget: matched.linkTarget,
+      };
+    }
+
+    if (st.isSymbolicLink()) {
+      fs.unlinkSync(matched.installPath);
+    } else if (st.isDirectory()) {
+      fs.rmSync(matched.installPath, { recursive: true, force: true });
+    } else {
+      throw new StudioError(
+        "CONFLICT_BLOCKED",
+        `目标既不是软链接也不是目录，拒绝删除: "${matched.installPath}"`,
+      );
+    }
+
+    const existingStore = ctx.getExistingSqliteStoreOrNull();
+    if (existingStore) {
+      const activeLib = ctx.resolveEffectiveLibrary({ requireActive: false });
+      existingStore.appendOperationLog({
+        libraryId: activeLib?.libraryId ?? null,
+        operation: "external:removeInstallation",
+        targetId: matched.installPath,
+        status: "ok",
+        summary: `移除外部安装 "${matched.skillName}" (${matched.ownership}) at ${matched.installPath}`,
+        nowIso: new Date().toISOString(),
+      });
+    }
+
+    return {
+      removed: true,
+      installPath: matched.installPath,
+      skillName: matched.skillName,
+      hostId: matched.hostId,
+      scope: matched.scope,
+      entryKind: matched.ownership,
+      linkTarget: matched.linkTarget,
+    };
   });
 }

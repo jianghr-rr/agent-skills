@@ -2,6 +2,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { _electron as electron, expect, test } from "@playwright/test";
 import { createNativeAsset, createStudioEngineContext, initLibrary } from "@skill-studio/engine";
+import { selectStudioOption } from "../helpers/studio-e2e-select.js";
 import { createStudioSandbox, type StudioSandbox } from "../helpers/studio-sandbox.js";
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
@@ -182,6 +183,162 @@ test.describe("Skill Studio Desktop E2E-12: Antigravity Theme System & Fixed Spl
         .getByRole("navigation", { name: "主导航" })
         .evaluate((el) => el.getBoundingClientRect().top);
       expect(afterNavTop).toBe(beforeNavTop);
+    } finally {
+      await electronApp.close();
+    }
+  });
+
+  test("E2E-12c: unified StudioSelect replaces all native selects, aligns 30px topbar, renders template subtitles, supports empty-value round-trip, theme sync, and full keyboard navigation", async () => {
+    const longLibName = "超长名称技能库用于验证顶栏单行省略号截断效果不挤压右侧控件测试库";
+    const libADir = path.join(sandbox.workspaceDir, "select-lib-a");
+    const libBDir = path.join(sandbox.workspaceDir, "select-lib-b");
+    const seedCtx = createStudioEngineContext({ env: sandbox.env });
+    try {
+      initLibrary(seedCtx, { dir: libADir, name: longLibName, activate: true });
+      createNativeAsset(seedCtx, {
+        skillName: "alpha-skill",
+        description: "Sample asset for unified select verification.",
+        body: "# Alpha Skill\n",
+      });
+      initLibrary(seedCtx, { dir: libBDir, name: "次要验证技能库", activate: false });
+    } finally {
+      seedCtx.close();
+    }
+
+    const electronApp = await electron.launch({
+      args: [DESKTOP_MAIN_ENTRY],
+      env: sandbox.toElectronLaunchEnv(),
+    });
+
+    try {
+      const win = await electronApp.firstWindow();
+      await electronApp.evaluate(({ BrowserWindow }) => {
+        const mainWin = BrowserWindow.getAllWindows()[0];
+        mainWin?.setSize(960, 640);
+      });
+
+      // 1. Verify zero native <select> across all primary views
+      for (const navId of [
+        "nav-overview",
+        "nav-library",
+        "nav-agents",
+        "nav-workflows",
+        "nav-updates",
+        "nav-settings",
+      ]) {
+        await win.getByTestId(navId).click();
+        await expect(win.locator("select")).toHaveCount(0);
+      }
+
+      // 2. Topbar 30px exact alignment + zero horizontal overflow with 40+ char library name
+      const topbarMetrics = await win.evaluate(() => {
+        const contextGroup = document.querySelector(".ag-topbar__context-group");
+        const themeSwitcher = document.querySelector('[data-testid="theme-switcher"]');
+        const refreshBtn = document.querySelector('button[aria-label="刷新状态"]');
+        if (!contextGroup || !themeSwitcher || !refreshBtn) {
+          throw new Error("Missing topbar elements");
+        }
+        return {
+          contextHeight: Math.round(contextGroup.getBoundingClientRect().height),
+          themeHeight: Math.round(themeSwitcher.getBoundingClientRect().height),
+          refreshHeight: Math.round(refreshBtn.getBoundingClientRect().height),
+          scrollWidth: document.documentElement.scrollWidth,
+          innerWidth: window.innerWidth,
+        };
+      });
+      expect(topbarMetrics.contextHeight).toBe(30);
+      expect(topbarMetrics.themeHeight).toBe(30);
+      expect(topbarMetrics.refreshHeight).toBe(30);
+      expect(topbarMetrics.scrollWidth).toBeLessThanOrEqual(topbarMetrics.innerWidth);
+
+      // 3. Portal popover bounds stay strictly inside viewport & library switching works
+      const topbarTrigger = win.getByRole("combobox", { name: "切换当前活动资产库" });
+      await topbarTrigger.click();
+      const topbarListbox = win.getByRole("listbox");
+      await expect(topbarListbox).toBeVisible();
+      const popoverBox = await topbarListbox.boundingBox();
+      const viewport = await win.evaluate(() => ({
+        width: window.innerWidth,
+        height: window.innerHeight,
+      }));
+      expect(popoverBox).not.toBeNull();
+      if (popoverBox) {
+        expect(popoverBox.x).toBeGreaterThanOrEqual(0);
+        expect(popoverBox.y).toBeGreaterThanOrEqual(0);
+        expect(popoverBox.x + popoverBox.width).toBeLessThanOrEqual(viewport.width);
+        expect(popoverBox.y + popoverBox.height).toBeLessThanOrEqual(viewport.height);
+      }
+      await topbarListbox.getByRole("option", { name: "次要验证技能库", exact: true }).click();
+      await expect(topbarListbox).toBeHidden();
+      await expect(topbarTrigger).toContainText("次要验证技能库");
+
+      // Switch back to libA for template & empty-value checks
+      await selectStudioOption(win, "切换当前活动资产库", { label: longLibName });
+
+      // 4. Library template subtitles shown when open, omitted in collapsed trigger, plus full keyboard loop
+      await win.getByTestId("nav-library").click();
+      const templateTrigger = win.getByRole("combobox", { name: "选择新建模板" });
+      await templateTrigger.focus();
+      await win.keyboard.press("Enter");
+
+      const templateListbox = win.getByRole("listbox");
+      await expect(templateListbox).toBeVisible();
+      await expect(templateListbox).toContainText("仅含 SKILL.md 流程与规范");
+      await expect(templateListbox).toContainText("附带参考资料与模板资产目录");
+      await expect(templateListbox).toContainText("附带自包含 Node ESM 脚本骨架");
+
+      // ArrowDown -> Enter selects second template ("scaffold") & keeps trigger concise
+      await expect(
+        templateListbox.getByRole("option", { name: "模板：纯说明指导型", exact: true }),
+      ).toBeFocused();
+      await win.keyboard.press("ArrowDown");
+      await expect(
+        templateListbox.getByRole("option", { name: "模板：项目模板与资料型", exact: true }),
+      ).toBeFocused();
+      await win.keyboard.press("Enter");
+      await expect(templateListbox).toBeHidden();
+      await expect(templateTrigger).toHaveText("模板：项目模板与资料型");
+      await expect(templateTrigger).not.toContainText("附带参考资料与模板资产目录");
+      await expect(templateTrigger).toBeFocused();
+
+      // Reopen via keyboard, move highlight, Escape cancels cleanly and restores focus
+      await win.keyboard.press("Enter");
+      await expect(templateListbox).toBeVisible();
+      await expect(
+        templateListbox.getByRole("option", { name: "模板：项目模板与资料型", exact: true }),
+      ).toBeFocused();
+      await win.keyboard.press("ArrowDown");
+      await win.keyboard.press("Escape");
+      await expect(templateListbox).toBeHidden();
+      await expect(templateTrigger).toHaveText("模板：项目模板与资料型");
+      await expect(templateTrigger).toBeFocused();
+
+      // 5. Switch to Light theme -> portaled listbox inherits light elevated surface live, then restore Dark theme
+      await win.getByTestId("theme-option-light").click();
+      await expect(win.locator("html")).toHaveAttribute("data-theme", "light");
+      await templateTrigger.click();
+      await expect(templateListbox).toBeVisible();
+      const lightPopoverBg = await win
+        .locator(".ag-select-content")
+        .evaluate((el) => getComputedStyle(el).backgroundColor);
+      expect(lightPopoverBg).toBe("rgb(255, 255, 255)");
+      await win.keyboard.press("Escape");
+      await expect(templateListbox).toBeHidden();
+
+      await win.getByTestId("theme-option-dark").click();
+      await expect(win.locator("html")).toHaveAttribute("data-theme", "dark");
+      await win.evaluate(() => {
+        window.localStorage.removeItem("skill-studio.ui.theme-preference");
+      });
+
+      // 6. Empty-value sentinel round-trip: Workflows impact explorer selects asset then resets back to ""
+      await win.getByTestId("nav-workflows").click();
+      const impactTrigger = win.getByRole("combobox", { name: "选择资产查看工作流影响树" });
+      await expect(impactTrigger).toContainText("（请选择资产查看引用方）");
+      await selectStudioOption(win, "选择资产查看工作流影响树", { labelContains: "alpha-skill" });
+      await expect(impactTrigger).toContainText("alpha-skill");
+      await selectStudioOption(win, "选择资产查看工作流影响树", "");
+      await expect(impactTrigger).toContainText("（请选择资产查看引用方）");
     } finally {
       await electronApp.close();
     }

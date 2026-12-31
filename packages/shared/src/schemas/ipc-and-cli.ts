@@ -54,6 +54,20 @@ export const IpcLibrarySwitchRequestSchema = z.object({
   libraryIdOrDir: z.string().trim().min(1),
 });
 
+export const IpcLibraryRenameRequestSchema = z.object({
+  libraryId: LibraryIdSchema,
+  name: z.string().trim().min(1).max(100),
+});
+
+export const IpcShellOpenPathRequestSchema = z
+  .object({
+    path: z.string().trim().min(1).optional(),
+    assetId: AssetIdSchema.optional(),
+  })
+  .refine((v) => Boolean(v.path || v.assetId), {
+    message: "必须指定 path 或 assetId",
+  });
+
 export const IpcPickDirectoryRequestSchema = z
   .object({
     title: z.string().optional(),
@@ -323,6 +337,12 @@ export const IpcSourceRefreshRequestSchema = z
   })
   .optional();
 
+export const IpcSourceListDiscoveriesRequestSchema = z
+  .object({
+    includeCollected: z.boolean().optional(),
+  })
+  .optional();
+
 export const IpcAuthSaveKeychainTokenRequestSchema = z.object({
   token: z.string().trim().min(1, "访问令牌不能为空"),
 });
@@ -450,6 +470,28 @@ export const IpcExternalImportCopyRequestSchema = z.object({
   installPath: z.string().trim().min(1),
   skillName: SkillNameSchema.optional(),
   acknowledgeSecurityRisks: z.boolean().default(false),
+});
+
+export const IpcExternalRemoveBrokenSymlinksRequestSchema = z.object({
+  installPaths: z.array(z.string().trim().min(1)).min(1),
+});
+
+export const IpcExternalRemoveInstallationRequestSchema = z.object({
+  installPath: z.string().trim().min(1),
+});
+
+export const IpcProjectInspectSpecKitRequestSchema = z.object({
+  projectDir: z.string().trim().min(1),
+});
+
+export const IpcProjectPlanSpecKitSetupRequestSchema = z.object({
+  projectDir: z.string().trim().min(1),
+  includeClaude: z.boolean().default(true),
+});
+
+export const IpcProjectExecuteSpecKitSetupRequestSchema = PlanDigestGuardSchema.extend({
+  projectDir: z.string().trim().min(1),
+  includeClaude: z.boolean().default(true),
 });
 
 // Feature 023: Audit, Draft File-Tree CRUD, Portable Presets, Share/Import & Companion Assistant IPC Schemas

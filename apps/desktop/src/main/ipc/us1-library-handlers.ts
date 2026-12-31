@@ -9,6 +9,7 @@ import {
   markAssetReviewed,
   openLibrary,
   planRemoveAsset,
+  renameLibrary,
   scanInstallations,
   switchActiveLibrary,
   unarchiveAsset,
@@ -27,6 +28,7 @@ import {
   IpcAssetUpdatePersonalMetaRequestSchema,
   IpcLibraryInitRequestSchema,
   IpcLibraryOpenRequestSchema,
+  IpcLibraryRenameRequestSchema,
   IpcLibrarySwitchRequestSchema,
   IpcScanHostsRequestSchema,
 } from "@skill-studio/shared";
@@ -62,6 +64,13 @@ export function registerUs1LibraryHandlers(router: StudioIpcRouter): void {
 
   router.register("library:switchActive", IpcLibrarySwitchRequestSchema, (ctx, payload) => {
     return switchActiveLibrary(ctx, payload.libraryIdOrDir);
+  });
+
+  router.register("library:rename", IpcLibraryRenameRequestSchema, (ctx, payload) => {
+    return renameLibrary(ctx, {
+      libraryId: payload.libraryId,
+      name: payload.name,
+    });
   });
 
   router.register("scan:hosts", IpcScanHostsRequestSchema, (ctx, payload) => {

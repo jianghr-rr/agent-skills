@@ -117,4 +117,42 @@ describe("US5 CLI: external inspect | import | adopt (T046 / T049)", () => {
     expect(blocked.envelope.errors[0]?.code).toBe("PROTECTED_TARGET");
     expect(fs.lstatSync(speckit).isDirectory()).toBe(true);
   }, 15_000);
+
+  it("supports fork-copying protected speckit-* via external import --name while blocking original/speckit-* names (024)", async () => {
+    const speckit = sandbox.writeSampleSkill(sandbox.hostDirs.agents, "speckit-plan");
+
+    // Without --name -> blocked with PROTECTED_TARGET
+    const noName = await invokeCliJson(sandbox, ["external", "import", speckit]);
+    expect(noName.exitCode).toBe(CLI_EXIT_CODES.CONFLICT_BLOCKED);
+    expect(noName.envelope.errors[0]?.code).toBe("PROTECTED_TARGET");
+
+    // With speckit-* --name -> blocked with PROTECTED_TARGET
+    const badName = await invokeCliJson(sandbox, [
+      "external",
+      "import",
+      speckit,
+      "--name",
+      "speckit-my-plan",
+    ]);
+    expect(badName.exitCode).toBe(CLI_EXIT_CODES.CONFLICT_BLOCKED);
+    expect(badName.envelope.errors[0]?.code).toBe("PROTECTED_TARGET");
+
+    // With valid non-speckit-* --name -> succeeds as adapted copy and leaves original untouched
+    const ok = await invokeCliJson<{
+      asset: { kind: string; skillName: string; sourceRef: string };
+    }>(sandbox, ["external", "import", speckit, "--name", "my-spec-plan"]);
+    expect(ok.exitCode).toBe(0);
+    expect(ok.envelope.data.asset.kind).toBe("adapted");
+    expect(ok.envelope.data.asset.skillName).toBe("my-spec-plan");
+
+    const copiedMd = fs.readFileSync(
+      path.join(libDir, ok.envelope.data.asset.sourceRef, "SKILL.md"),
+      "utf8",
+    );
+    expect(copiedMd).toMatch(/^name:\s*my-spec-plan$/m);
+    expect(fs.lstatSync(speckit).isDirectory()).toBe(true);
+    expect(fs.readFileSync(path.join(speckit, "SKILL.md"), "utf8")).toMatch(
+      /^name:\s*speckit-plan$/m,
+    );
+  });
 });

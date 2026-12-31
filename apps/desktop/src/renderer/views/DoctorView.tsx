@@ -37,7 +37,7 @@ const CATEGORY_METADATA: Readonly<Partial<Record<string, { title: string; subtit
     subtitle: "不同工具目录里各放了一份同名文件夹副本，改了一处另一处容易漏改",
   },
   "host-precedence-shadowing": {
-    title: "5. 已知宿主优先级同名遮蔽",
+    title: "5. AI 工具优先级同名遮蔽",
     subtitle: "工具专属目录与共用目录同时存在同名技能，高优先级版本遮住了另一个版本",
   },
   "missing-or-conflicting-dependency": {

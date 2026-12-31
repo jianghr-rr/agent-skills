@@ -8,6 +8,7 @@ import {
   initLibrary,
   readLibraryAssetsFile,
 } from "@skill-studio/engine";
+import { selectStudioOption } from "../helpers/studio-e2e-select.js";
 import { createStudioSandbox, type StudioSandbox } from "../helpers/studio-sandbox.js";
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
@@ -79,7 +80,7 @@ test.describe("Skill Studio Desktop E2E-13: Foundations v2 Humanized Experience 
       await expect(win.getByTestId("skill-studio-shell")).toBeVisible();
 
       // 1. Overview: loose ROUTING.md is ignored (0 false positives), 1-click install companion skill-studio-assistant
-      const scanPanel = win.getByRole("region", { name: "本机多宿主只读扫描面板" });
+      const scanPanel = win.getByRole("region", { name: "本机 AI 工具只读扫描面板" });
       await expect(scanPanel).not.toContainText("ROUTING.md");
 
       const assistantCard = win.getByRole("region", { name: "对话窗技能管家助手" });
@@ -95,7 +96,7 @@ test.describe("Skill Studio Desktop E2E-13: Foundations v2 Humanized Experience 
       // 2. Library: create skill using Chinese "模板：项目模板与资料型" (scaffold) -> Overview card, Technical disclosure, Markdown renderer & draft file CRUD
       await win.getByTestId("nav-library").click();
       await win.getByLabel("新资产 Skill 名称").fill("product-guide");
-      await win.getByLabel("选择新建模板").selectOption("scaffold");
+      await selectStudioOption(win, "选择新建模板", "scaffold");
       await win.getByLabel("新资产描述").fill("Standardize product spec reviews across teams.");
       await win.getByRole("button", { name: "新建自研资产" }).click();
       await expect(win.getByText(/已新建技能：product-guide/)).toBeVisible();
@@ -143,7 +144,7 @@ test.describe("Skill Studio Desktop E2E-13: Foundations v2 Humanized Experience 
       await expect(codexSwitch).toHaveAttribute("aria-checked", "false");
       await codexSwitch.click();
       await expect(codexSwitch).toHaveAttribute("aria-checked", "true");
-      await expect(win.getByRole("dialog", { name: "宿主启停变更确认" })).toHaveCount(0);
+      await expect(win.getByRole("dialog", { name: "AI 工具启停变更确认" })).toHaveCount(0);
       expect(
         fs.lstatSync(path.join(sandbox.hostDirs.codex, "product-guide")).isSymbolicLink(),
       ).toBe(true);
@@ -174,9 +175,9 @@ test.describe("Skill Studio Desktop E2E-13: Foundations v2 Humanized Experience 
       // 4. Sources: 3-tier security audit gate blocks risky-deployer until explicit risk checkbox is ticked!
       await win.getByTestId("nav-sources").click();
       await win.getByLabel("来源地址").fill(riskySourceDir);
-      await win.getByRole("button", { name: "仅识别可用 Skill" }).click();
+      await win.getByRole("button", { name: "仅临时预览" }).click();
       await win.getByLabel("选择收藏 risky-deployer").check();
-      await win.getByRole("button", { name: "收藏所选 Skill" }).click();
+      await win.getByRole("button", { name: "加入技能库" }).click();
 
       const riskDialog = win.getByRole("dialog", { name: "外部技能安全风险确认" });
       await expect(riskDialog).toBeVisible();
@@ -186,7 +187,7 @@ test.describe("Skill Studio Desktop E2E-13: Foundations v2 Humanized Experience 
       await riskDialog.getByLabel("我已知悉上述安全风险，仅作为只读内容收藏").check();
       await expect(confirmRiskyBtn).toBeEnabled();
       await confirmRiskyBtn.click();
-      await expect(win.getByText(/已收藏 1 项 Skill \[risky-deployer\]/)).toBeVisible();
+      await expect(win.getByText(/已加入 1 项 Skill \[risky-deployer\]/)).toBeVisible();
 
       // Verify red "含安全风险" badge in Library AND category 7 in Doctor!
       await win.getByTestId("nav-library").click();
@@ -212,14 +213,14 @@ test.describe("Skill Studio Desktop E2E-13: Foundations v2 Humanized Experience 
       expect(assistantId).toBeTruthy();
 
       // Select Claude ONLY + project scope -> pre-enable skill-studio-assistant
-      await win.getByLabel("勾选目标宿主 codex").uncheck();
-      await win.getByLabel("勾选目标宿主 claude").check();
+      await win.getByLabel("勾选目标 AI 工具 codex").uncheck();
+      await win.getByLabel("勾选目标 AI 工具 claude").check();
       await expect(win.getByText("（暂未检测到此工具，仍可提前配置）")).toBeVisible();
-      await win.getByLabel("选择安装作用域").selectOption("project");
-      await win.getByLabel("选择目标受管资产").selectOption(assistantId);
+      await selectStudioOption(win, "选择安装作用域", "project");
+      await selectStudioOption(win, "选择目标受管资产", assistantId);
       await win.getByRole("button", { name: "预览并启用..." }).click();
       await win
-        .getByRole("dialog", { name: "宿主启停变更确认" })
+        .getByRole("dialog", { name: "AI 工具启停变更确认" })
         .getByRole("button", { name: "确认开启" })
         .click();
       expect(
@@ -247,9 +248,7 @@ test.describe("Skill Studio Desktop E2E-13: Foundations v2 Humanized Experience 
       ).toBe(true);
 
       // 6. Switch to second empty library -> import exported .zip via ShareImportModal -> enters library only (0 new host links)!
-      await win
-        .getByLabel("切换当前活动资产库")
-        .selectOption({ label: "接收分享测试库 (本地文件夹)" });
+      await selectStudioOption(win, "切换当前活动资产库", { label: "接收分享测试库" });
       await win.getByTestId("nav-library").click();
       await win.getByRole("button", { name: "导入 .zip / 清单..." }).click();
 

@@ -1,12 +1,19 @@
+import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { createStudioEngineContext, type StudioEngineContext } from "@skill-studio/engine";
+import {
+  createStudioEngineContext,
+  readAssetFileTree,
+  type StudioEngineContext,
+} from "@skill-studio/engine";
 import {
   IpcPickDirectoryRequestSchema,
   IpcPickFileRequestSchema,
   IpcSaveFileRequestSchema,
+  IpcShellOpenPathRequestSchema,
+  StudioError,
 } from "@skill-studio/shared";
-import { app, BrowserWindow, dialog, ipcMain } from "electron";
+import { app, BrowserWindow, dialog, ipcMain, shell } from "electron";
 import { registerFoundationsV2Handlers } from "./ipc/foundations-v2-handlers.js";
 import { registerUs1LibraryHandlers } from "./ipc/us1-library-handlers.js";
 import { registerUs2SourceEnableHandlers } from "./ipc/us2-source-enable-handlers.js";
@@ -109,6 +116,25 @@ function createRouter(): StudioIpcRouter {
       return { canceled: true, directoryPath: null };
     }
     return { canceled: false, directoryPath: result.filePaths[0] };
+  });
+
+  router.register("shell:openPath", IpcShellOpenPathRequestSchema, async (ctx, payload) => {
+    const targetPath = payload.assetId
+      ? readAssetFileTree(ctx, { assetId: payload.assetId }).rootDir
+      : (payload.path ?? "");
+    if (!targetPath || !fs.existsSync(targetPath)) {
+      throw new StudioError("NOT_FOUND", `路径不存在，无法打开: "${targetPath}"`);
+    }
+    const stat = fs.statSync(targetPath);
+    if (stat.isDirectory()) {
+      const errMsg = await shell.openPath(targetPath);
+      if (errMsg) {
+        throw new StudioError("INTERNAL_ERROR", `打开目录失败: ${errMsg}`);
+      }
+    } else {
+      shell.showItemInFolder(targetPath);
+    }
+    return { opened: true, path: targetPath };
   });
 
   return router;

@@ -9,6 +9,7 @@ import {
   writeLibraryAssetsFile,
 } from "@skill-studio/engine";
 import { createAssetId } from "@skill-studio/shared";
+import { selectStudioOption } from "../helpers/studio-e2e-select.js";
 import { createStudioSandbox, type StudioSandbox } from "../helpers/studio-sandbox.js";
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
@@ -71,12 +72,12 @@ test.describe("Skill Studio Desktop E2E-01 & E2E-07 (Isolated Sandbox)", () => {
       expect(fs.existsSync(path.join(nonGitLibPath, "collections.lock.json"))).toBe(true);
 
       // Trigger read-only host scan and verify ownership & honest "未知" load state
-      await window.getByRole("button", { name: "扫描全机宿主" }).click();
-      const scanTable = window.getByRole("table", { name: "宿主扫描归属结果表" });
+      await window.getByRole("button", { name: "扫描本机 AI 工具" }).click();
+      const scanTable = window.getByRole("table", { name: "AI 工具技能扫描结果表" });
       await expect(scanTable).toContainText("ext-real-tool");
-      await expect(scanTable).toContainText("电脑原有文件夹（未纳管）");
+      await expect(scanTable).toContainText("电脑原有文件夹（未接入管理）");
       await expect(scanTable).toContainText("ext-linked-tool");
-      await expect(scanTable).toContainText("电脑原有快捷连接（未纳管）");
+      await expect(scanTable).toContainText("电脑原有快捷连接（未接入管理）");
       await expect(scanTable).toContainText("未知");
 
       // Verify 0 mtime / inode modifications on pre-existing external installations
@@ -154,7 +155,7 @@ test.describe("Skill Studio Desktop E2E-01 & E2E-07 (Isolated Sandbox)", () => {
       // Overview periodic review card shows overdue asset with honest unknown invocation state
       const reviewSection = window.getByRole("region", { name: "定期回顾清单" });
       await expect(reviewSection).toContainText("code-reviewer");
-      await expect(reviewSection).toContainText("调用记录：未知（无宿主实证）");
+      await expect(reviewSection).toContainText("调用记录：未知（暂无工具运行记录）");
 
       // Navigate to Library view and edit Chinese personal metadata
       await window.getByTestId("nav-library").click();
@@ -206,9 +207,7 @@ test.describe("Skill Studio Desktop E2E-01 & E2E-07 (Isolated Sandbox)", () => {
       expect(readLibraryAssetsFile(libDir).assets).toHaveLength(2);
 
       // Switching active library resets stale asset detail drawer cleanly without error alerts
-      await window
-        .getByLabel("切换当前活动资产库")
-        .selectOption({ label: "备用第二技能库 (本地文件夹)" });
+      await selectStudioOption(window, "切换当前活动资产库", { label: "备用第二技能库" });
       await expect(
         window.getByRole("complementary", { name: "资产详情与个人知识抽屉" }),
       ).toHaveCount(0);

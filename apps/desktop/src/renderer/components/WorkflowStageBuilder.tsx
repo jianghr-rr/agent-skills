@@ -1,6 +1,7 @@
 import type { PortableDependencySlot, WorkflowStage } from "@skill-studio/shared";
 import { type DragEvent, type ReactElement, useState } from "react";
 import { StatusBadge, StudioIcon } from "./StudioIcons";
+import { StudioSelect } from "./ui";
 
 export interface WorkflowStageBuilderProps {
   readonly stages: readonly WorkflowStage[];
@@ -184,22 +185,21 @@ export function WorkflowStageBuilder(props: WorkflowStageBuilderProps): ReactEle
               />
             </label>
 
-            <label className="ag-field">
+            <div className="ag-field">
               <span className="ag-field__label">关联依赖槽位（可选）</span>
-              <select
+              <StudioSelect
                 aria-label={`阶段关联槽位 ${stage.stageId}`}
                 value={stage.dependencySlotKey ?? ""}
-                onChange={(e) => updateStageAt(index, { dependencySlotKey: e.target.value })}
-                className="ag-select"
-              >
-                <option value="">（不调用外部子 Skill 槽位）</option>
-                {slots.map((slot) => (
-                  <option key={slot.slotKey} value={slot.slotKey}>
-                    {slot.slotKey} → {slot.skillName}
-                  </option>
-                ))}
-              </select>
-            </label>
+                onValueChange={(next) => updateStageAt(index, { dependencySlotKey: next })}
+                options={[
+                  { value: "", label: "（不调用外部子 Skill 槽位）" },
+                  ...slots.map((slot) => ({
+                    value: slot.slotKey,
+                    label: `${slot.slotKey} → ${slot.skillName}`,
+                  })),
+                ]}
+              />
+            </div>
           </div>
 
           <label className="ag-field">

@@ -12,6 +12,7 @@ import {
   pushLibrary,
   saveAssetTextFile,
 } from "@skill-studio/engine";
+import { selectStudioOption } from "../helpers/studio-e2e-select.js";
 import { createStudioSandbox, type StudioSandbox } from "../helpers/studio-sandbox.js";
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
@@ -119,13 +120,13 @@ test.describe("Skill Studio Desktop E2E-11: Optional Controlled Git Sync Helper 
       const win = await electronApp.firstWindow();
 
       // 1. Switch temporarily to non-Git library -> verify calm 0-error compatibility in Settings & status bar
-      await win.getByLabel("切换当前活动资产库").selectOption(plainLibId);
+      await selectStudioOption(win, "切换当前活动资产库", plainLibId);
       await expect(win.getByTestId("status-bar-git-badge")).toContainText("本地非 Git 目录");
       await win.getByTestId("nav-settings").click();
       await expect(win.getByRole("note", { name: "非 Git 普通目录兼容说明" })).toBeVisible();
 
       // 2. Switch back to Git library -> verify third-party skill update makes ZERO automatic Git commits!
-      await win.getByLabel("切换当前活动资产库").selectOption(gitLibId);
+      await selectStudioOption(win, "切换当前活动资产库", gitLibId);
       const commitsBeforeUpgrade = Number(
         execFileSync("git", ["-C", gitLibDir, "rev-list", "--count", "HEAD"], {
           encoding: "utf8",

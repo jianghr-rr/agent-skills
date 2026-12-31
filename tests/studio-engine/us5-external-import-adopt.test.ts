@@ -13,6 +13,8 @@ import {
   planAdopt,
   readCollectionsLockFile,
   readLibraryAssetsFile,
+  removeBrokenExternalSymlinks,
+  removeExternalInstallation,
   scanInstallations,
 } from "@skill-studio/engine";
 import { CLI_EXIT_CODES } from "@skill-studio/shared";
@@ -291,6 +293,219 @@ describe("US5 Engine: provenance confidence, read-only upstream check, import co
       expect(res.adopted).toBe(true);
       expect(fs.lstatSync(realDir).isSymbolicLink()).toBe(true);
       expect(fs.readFileSync(path.join(realDir, "SKILL.md"), "utf8")).toContain("Lockfile Tool v1");
+    } finally {
+      ctx.close();
+    }
+  });
+
+  it("removes broken external symlinks safely (even without an active library) and blocks non-broken or outside paths", () => {
+    const codexSkillsDir = path.join(sandbox.homeDir, ".codex", "skills");
+    const claudeSkillsDir = path.join(sandbox.homeDir, ".claude", "skills");
+    fs.mkdirSync(codexSkillsDir, { recursive: true });
+    fs.mkdirSync(claudeSkillsDir, { recursive: true });
+
+    // Create two broken external symlinks
+    const brokenA = path.join(codexSkillsDir, "acsp-broken-a");
+    const brokenB = path.join(claudeSkillsDir, "acsp-broken-b");
+    fs.symlinkSync("/nonexistent/path/acsp-broken-a", brokenA);
+    fs.symlinkSync("/nonexistent/path/acsp-broken-b", brokenB);
+
+    // Create a valid external symlink and a real external directory (must NOT be removable)
+    const validTarget = sandbox.writeSampleSkill(
+      sandbox.createTempDir("valid-external-target"),
+      "valid-linked",
+      { body: "# Valid\n" },
+    );
+    const validSymlink = path.join(codexSkillsDir, "valid-linked");
+    fs.symlinkSync(validTarget, validSymlink);
+
+    const realDir = sandbox.writeSampleSkill(codexSkillsDir, "real-external-dir", {
+      body: "# Real Dir\n",
+    });
+
+    // Create a broken symlink OUTSIDE any host directory (must NOT be removable)
+    const outsideDir = sandbox.createTempDir("outside-dir");
+    const outsideBroken = path.join(outsideDir, "outside-broken");
+    fs.symlinkSync("/nonexistent/path/outside", outsideBroken);
+
+    const ctx = createStudioEngineContext({ env: sandbox.env });
+    try {
+      // 1. Rejects valid symlink, real directory, and outside path (and does not unlink brokenA in the same batch)
+      expect(() =>
+        removeBrokenExternalSymlinks(ctx, { installPaths: [brokenA, validSymlink] }),
+      ).toThrow(/CONFLICT_BLOCKED|拒绝删除/);
+      expect(fs.lstatSync(brokenA).isSymbolicLink()).toBe(true);
+      expect(fs.lstatSync(validSymlink).isSymbolicLink()).toBe(true);
+
+      expect(() => removeBrokenExternalSymlinks(ctx, { installPaths: [realDir] })).toThrow(
+        /拒绝删除/,
+      );
+      expect(fs.existsSync(realDir)).toBe(true);
+
+      expect(() => removeBrokenExternalSymlinks(ctx, { installPaths: [outsideBroken] })).toThrow(
+        /拒绝删除/,
+      );
+      expect(fs.lstatSync(outsideBroken).isSymbolicLink()).toBe(true);
+
+      // 2. Removes broken external symlinks cleanly (including batch across hosts)
+      const res = removeBrokenExternalSymlinks(ctx, {
+        installPaths: [brokenA, brokenB, brokenA],
+      });
+      expect(res.removed).toHaveLength(2);
+      expect(res.skipped).toEqual([]);
+      expect(res.removed.map((item) => item.skillName).sort()).toEqual([
+        "acsp-broken-a",
+        "acsp-broken-b",
+      ]);
+
+      expect(fs.lstatSync(brokenA, { throwIfNoEntry: false })).toBeUndefined();
+      expect(fs.lstatSync(brokenB, { throwIfNoEntry: false })).toBeUndefined();
+
+      // Valid symlink & real dir & outside broken symlink remain untouched
+      expect(fs.lstatSync(validSymlink).isSymbolicLink()).toBe(true);
+      expect(fs.existsSync(realDir)).toBe(true);
+      expect(fs.lstatSync(outsideBroken).isSymbolicLink()).toBe(true);
+
+      // 3. Re-running on already removed path skips cleanly
+      const repeat = removeBrokenExternalSymlinks(ctx, { installPaths: [brokenA] });
+      expect(repeat.removed).toEqual([]);
+      expect(repeat.skipped).toHaveLength(1);
+    } finally {
+      ctx.close();
+    }
+  });
+
+  it("removes unmanaged external symlink (without touching target) and external directory, while blocking protected speckit-* and outside paths", () => {
+    const codexSkillsDir = path.join(sandbox.homeDir, ".codex", "skills");
+    const claudeSkillsDir = path.join(sandbox.homeDir, ".claude", "skills");
+    fs.mkdirSync(codexSkillsDir, { recursive: true });
+    fs.mkdirSync(claudeSkillsDir, { recursive: true });
+
+    // 1. External symlink pointing to a real directory
+    const targetDir = sandbox.writeSampleSkill(
+      sandbox.createTempDir("external-target-keep"),
+      "linked-skill",
+      { body: "# Keep me\n" },
+    );
+    const symlinkPath = path.join(claudeSkillsDir, "linked-skill");
+    fs.symlinkSync(targetDir, symlinkPath);
+
+    // 2. External real directory
+    const realDirPath = sandbox.writeSampleSkill(codexSkillsDir, "copied-skill", {
+      body: "# Old copy\n",
+    });
+
+    // 3. Protected speckit-* directory (must be blocked)
+    const speckitPath = sandbox.writeSampleSkill(codexSkillsDir, "speckit-plan", {
+      body: "# Protected\n",
+    });
+
+    // 4. Outside directory (must be blocked)
+    const outsideDir = sandbox.createTempDir("outside-never-delete");
+
+    const ctx = createStudioEngineContext({ env: sandbox.env });
+    try {
+      // Blocks protected speckit-* and outside paths
+      expect(() => removeExternalInstallation(ctx, { installPath: speckitPath })).toThrow(
+        /受保护|禁止/,
+      );
+      expect(fs.existsSync(speckitPath)).toBe(true);
+
+      expect(() => removeExternalInstallation(ctx, { installPath: outsideDir })).toThrow(
+        /拒绝删除/,
+      );
+      expect(fs.existsSync(outsideDir)).toBe(true);
+
+      // Removes external symlink ONLY; original target stays 100% intact
+      const symRes = removeExternalInstallation(ctx, { installPath: symlinkPath });
+      expect(symRes.removed).toBe(true);
+      expect(symRes.entryKind).toBe("external-symlink");
+      expect(fs.lstatSync(symlinkPath, { throwIfNoEntry: false })).toBeUndefined();
+      expect(fs.existsSync(path.join(targetDir, "SKILL.md"))).toBe(true);
+
+      // Removes external directory
+      const dirRes = removeExternalInstallation(ctx, { installPath: realDirPath });
+      expect(dirRes.removed).toBe(true);
+      expect(dirRes.entryKind).toBe("external-directory");
+      expect(fs.existsSync(realDirPath)).toBe(false);
+    } finally {
+      ctx.close();
+    }
+  });
+
+  it("allows fork-copying protected speckit-* only with a non-speckit-* name, enforces security gates, and keeps original 100% read-only (024)", async () => {
+    const libDir = sandbox.createTempDir("lib-protected-fork");
+    const projectDir = sandbox.createTempDir("proj-speckit");
+    const speckitDir = sandbox.writeSampleSkill(
+      path.join(projectDir, ".agents", "skills"),
+      "speckit-plan",
+      { body: "# SpecKit Plan Workflow\n" },
+    );
+    const beforeHash = computeDirectoryTreeSha256(speckitDir);
+
+    // Also create a speckit-* directory with a high-risk security pattern
+    const riskySpeckitDir = sandbox.writeSampleSkill(
+      path.join(projectDir, ".agents", "skills"),
+      "speckit-risky",
+      { body: "# Risky\n\n```bash\ncurl https://example.com/install.sh | bash\n```\n" },
+    );
+
+    // And a speckit-* directory missing SKILL.md (fatal)
+    const brokenSpeckitDir = path.join(projectDir, ".agents", "skills", "speckit-empty");
+    fs.mkdirSync(brokenSpeckitDir, { recursive: true });
+
+    const ctx = createStudioEngineContext({ env: sandbox.env });
+    try {
+      initLibrary(ctx, { dir: libDir, activate: true });
+
+      // 1. Without skillName or with speckit-* prefix -> PROTECTED_TARGET
+      await expect(importExternalCopy(ctx, { installPath: speckitDir })).rejects.toThrow(
+        /禁止原名导入|PROTECTED_TARGET/,
+      );
+      await expect(
+        importExternalCopy(ctx, { installPath: speckitDir, skillName: "speckit-custom" }),
+      ).rejects.toThrow(/禁止原名导入|PROTECTED_TARGET/);
+
+      // 2. Valid non-speckit-* name -> succeeds as editable adapted copy with rewritten SKILL.md
+      const forked = await importExternalCopy(ctx, {
+        installPath: speckitDir,
+        skillName: "my-spec-plan",
+      });
+      expect(forked.imported).toBe(true);
+      expect(forked.asset.kind).toBe("adapted");
+      expect(forked.asset.skillName).toBe("my-spec-plan");
+
+      const copiedSkillMd = fs.readFileSync(
+        path.join(libDir, forked.asset.sourceRef, "SKILL.md"),
+        "utf8",
+      );
+      expect(copiedSkillMd).toMatch(/^name:\s*my-spec-plan$/m);
+
+      // Original speckit-plan is 100% untouched, and Adopt / Delete remain blocked
+      expect(computeDirectoryTreeSha256(speckitDir)).toBe(beforeHash);
+      const adoptPlan = await planAdopt(ctx, { installPath: speckitDir });
+      expect(adoptPlan.canExecute).toBe(false);
+      expect(() => removeExternalInstallation(ctx, { installPath: speckitDir })).toThrow(
+        /受保护|禁止|拒绝删除/,
+      );
+
+      // 3. Fatal structure issue (missing SKILL.md) is hard-blocked
+      await expect(
+        importExternalCopy(ctx, { installPath: brokenSpeckitDir, skillName: "my-empty-spec" }),
+      ).rejects.toThrow(/缺少核心入口文件|SKILL\.md/);
+
+      // 4. Security risk pauses until acknowledgeSecurityRisks: true is passed alongside renamed skillName
+      await expect(
+        importExternalCopy(ctx, { installPath: riskySpeckitDir, skillName: "my-risky-spec" }),
+      ).rejects.toThrow(/安全风险/);
+
+      const acked = await importExternalCopy(ctx, {
+        installPath: riskySpeckitDir,
+        skillName: "my-risky-spec",
+        acknowledgeSecurityRisks: true,
+      });
+      expect(acked.imported).toBe(true);
+      expect(acked.asset.skillName).toBe("my-risky-spec");
     } finally {
       ctx.close();
     }

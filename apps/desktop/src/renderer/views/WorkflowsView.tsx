@@ -12,6 +12,7 @@ import type {
 import { type FormEvent, type ReactElement, useCallback, useEffect, useState } from "react";
 import { type SemanticBadgeTone, StatusBadge, StudioIcon } from "../components/StudioIcons";
 import { TechnicalDetailsDisclosure } from "../components/TechnicalDetailsDisclosure";
+import { StudioSelect } from "../components/ui";
 import { WorkflowStageBuilder } from "../components/WorkflowStageBuilder";
 
 interface EnrichedLibraryAssetItem {
@@ -526,15 +527,15 @@ export function WorkflowsView(props: WorkflowsViewProps): ReactElement {
             className="ag-input ag-mono"
             style={{ width: 220 }}
           />
-          <select
+          <StudioSelect<"visual" | "handwritten">
             aria-label="工作流创作模式"
             value={newMode}
-            onChange={(e) => setNewMode(e.target.value as "visual" | "handwritten")}
-            className="ag-select"
-          >
-            <option value="visual">可视化模式 (visual)</option>
-            <option value="handwritten">手写模式 (handwritten)</option>
-          </select>
+            onValueChange={setNewMode}
+            options={[
+              { value: "visual", label: "可视化模式 (visual)" },
+              { value: "handwritten", label: "手写模式 (handwritten)" },
+            ]}
+          />
           <input
             aria-label="新工作流描述"
             placeholder="标准 Skill 触发与编排目标描述（建议 >= 20 字符）"
@@ -551,21 +552,19 @@ export function WorkflowsView(props: WorkflowsViewProps): ReactElement {
 
         {compositeWorkflows.length > 0 ? (
           <div className="ag-row-between" style={{ paddingTop: 4 }}>
-            <label className="ag-row">
+            <div className="ag-row">
               <span className="ag-field__label">当前编辑工作流:</span>
-              <select
+              <StudioSelect
                 aria-label="选择当前组合工作流"
+                mono
                 value={selectedWorkflowId ?? ""}
-                onChange={(e) => setSelectedWorkflowId(e.target.value as AssetId)}
-                className="ag-select ag-mono"
-              >
-                {compositeWorkflows.map((wf) => (
-                  <option key={wf.assetId} value={wf.assetId}>
-                    {wf.skillName} ({wf.authoringMode === "visual" ? "可视化编排" : "手写文档"})
-                  </option>
-                ))}
-              </select>
-            </label>
+                onValueChange={(next) => setSelectedWorkflowId(next as AssetId)}
+                options={compositeWorkflows.map((wf) => ({
+                  value: wf.assetId,
+                  label: `${wf.skillName} (${wf.authoringMode === "visual" ? "可视化编排" : "手写文档"})`,
+                }))}
+              />
+            </div>
 
             {selectedWorkflowId ? (
               <button
@@ -573,7 +572,7 @@ export function WorkflowsView(props: WorkflowsViewProps): ReactElement {
                 onClick={() => onNavigateToAgents(selectedWorkflowId)}
                 className="ag-btn ag-btn--soft"
               >
-                前往宿主管理整套去重启用
+                前往应用工具整套去重启用
               </button>
             ) : null}
           </div>
@@ -733,27 +732,25 @@ export function WorkflowsView(props: WorkflowsViewProps): ReactElement {
                         <div className="ag-row">
                           {matchingCandidates.length > 0 && persistedRes ? (
                             <>
-                              <select
+                              <StudioSelect
                                 aria-label={`绑定候选资产 ${slot.slotKey}`}
+                                mono
                                 value={
                                   selectedCandidateBySlot[slot.slotKey] ??
                                   matchingCandidates[0]?.assetId ??
                                   ""
                                 }
-                                onChange={(e) =>
+                                onValueChange={(next) =>
                                   setSelectedCandidateBySlot((prev) => ({
                                     ...prev,
-                                    [slot.slotKey]: e.target.value as AssetId,
+                                    [slot.slotKey]: next as AssetId,
                                   }))
                                 }
-                                className="ag-select ag-mono"
-                              >
-                                {matchingCandidates.map((cand) => (
-                                  <option key={cand.assetId} value={cand.assetId}>
-                                    {cand.skillName} ({cand.kind} · {cand.sourceRef})
-                                  </option>
-                                ))}
-                              </select>
+                                options={matchingCandidates.map((cand) => ({
+                                  value: cand.assetId,
+                                  label: `${cand.skillName} (${cand.kind} · ${cand.sourceRef})`,
+                                }))}
+                              />
                               <button
                                 type="button"
                                 onClick={() => void handleBindSlot(slot.slotKey)}
@@ -824,22 +821,22 @@ export function WorkflowsView(props: WorkflowsViewProps): ReactElement {
 
       <section aria-label="底层资产工作流影响树" className="ag-card">
         <h2 className="ag-section-title">直接与间接工作流引用影响分析</h2>
-        <label className="ag-row">
+        <div className="ag-row">
           <span className="ag-field__label">选择底层资产或子工作流:</span>
-          <select
+          <StudioSelect
             aria-label="选择资产查看工作流影响树"
+            mono
             value={impactTargetId}
-            onChange={(e) => setImpactTargetId(e.target.value as AssetId | "")}
-            className="ag-select ag-mono"
-          >
-            <option value="">（请选择资产查看引用方）</option>
-            {allAssets.map((a) => (
-              <option key={a.assetId} value={a.assetId}>
-                {a.skillName} ({a.kind})
-              </option>
-            ))}
-          </select>
-        </label>
+            onValueChange={(next) => setImpactTargetId(next as AssetId | "")}
+            options={[
+              { value: "", label: "（请选择资产查看引用方）" },
+              ...allAssets.map((a) => ({
+                value: a.assetId,
+                label: `${a.skillName} (${a.kind})`,
+              })),
+            ]}
+          />
+        </div>
 
         {impactReport ? (
           <div className="ag-grid-2">

@@ -8,6 +8,7 @@ import { type FormEvent, type ReactElement, useCallback, useEffect, useState } f
 import { GitSyncPanel } from "../components/GitSyncPanel";
 import { StatusBadge } from "../components/StudioIcons";
 import { TechnicalDetailsDisclosure } from "../components/TechnicalDetailsDisclosure";
+import { StudioSelect } from "../components/ui";
 
 interface GitHubAuthStatusView {
   readonly keychainProvider: "os" | "memory";
@@ -77,6 +78,8 @@ export function SettingsView(props: SettingsViewProps): ReactElement {
   const [restoreTargetDirInput, setRestoreTargetDirInput] = useState(activeLibrary?.rootPath ?? "");
   const [rebindHostsChecked, setRebindHostsChecked] = useState(false);
   const [restorePlan, setRestorePlan] = useState<RestorePlanView | null>(null);
+  const [renamingLibraryId, setRenamingLibraryId] = useState<string | null>(null);
+  const [renameLibraryInput, setRenameLibraryInput] = useState("");
 
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -226,7 +229,7 @@ export function SettingsView(props: SettingsViewProps): ReactElement {
     }
     setRestorePlan(null);
     setStatusMessage(
-      `已完成离线恢复：共恢复 ${resp.data.restoredAssetIds.length} 项资产，重建宿主链接 ${resp.data.reboundHostInstallPaths.length} 条`,
+      `已完成离线恢复：共恢复 ${resp.data.restoredAssetIds.length} 项资产，重建工具链接 ${resp.data.reboundHostInstallPaths.length} 条`,
     );
     await onLibrariesChanged();
   }
@@ -268,7 +271,7 @@ export function SettingsView(props: SettingsViewProps): ReactElement {
           <h2 className="ag-section-title">无凭据离线完整备份与换机恢复</h2>
           <p className="ag-section-subtitle">
             备份包自动剥离 URL 内嵌认证凭据并执行敏感密钥阻断扫描，内置全文件 SHA-256
-            校验清单；换机恢复默认不触碰宿主目录，须重新确认目标宿主后才建立启用链接。
+            校验清单；换机恢复默认不触碰 AI 工具目录，须重新确认目标工具后才建立启用链接。
           </p>
         </div>
 
@@ -350,7 +353,7 @@ export function SettingsView(props: SettingsViewProps): ReactElement {
               {restorePlan.previousEnablements.length > 0 ? (
                 <div className="ag-stack-sm">
                   <div className="ag-secondary" style={{ fontSize: 12.5 }}>
-                    原设备曾启用宿主参考（共 {restorePlan.previousEnablements.length} 条）：
+                    原设备曾启用的 AI 工具参考（共 {restorePlan.previousEnablements.length} 条）：
                     <code>
                       {restorePlan.previousEnablements
                         .map((h) => `${h.skillName}@${h.hostId}(${h.scope})`)
@@ -360,12 +363,12 @@ export function SettingsView(props: SettingsViewProps): ReactElement {
                   <label className="ag-checkbox-label">
                     <input
                       type="checkbox"
-                      aria-label="确认在新设备重建原宿主启用软链接"
+                      aria-label="确认在新设备重建原 AI 工具启用软链接"
                       checked={rebindHostsChecked}
                       onChange={(e) => void requestRestorePlan(e.target.checked)}
                     />
                     <span>
-                      确认在当前设备重建上述宿主启用软链接（未勾选时所有宿主目录保持 0 写入）
+                      确认在当前设备重建上述 AI 工具启用软链接（未勾选时所有工具目录保持 0 写入）
                     </span>
                   </label>
                 </div>
@@ -429,26 +432,64 @@ export function SettingsView(props: SettingsViewProps): ReactElement {
             </button>
           ) : null}
         </form>
+
+        <details className="ag-disclosure">
+          <summary className="ag-disclosure__trigger">
+            <span>如何获取 GitHub 令牌或解决认证失败？</span>
+            <span aria-hidden="true">▾</span>
+          </summary>
+          <div className="ag-disclosure__body" style={{ fontSize: 12.5, lineHeight: 1.6 }}>
+            <div>
+              <strong>方式 1：刷新命令行登录（最省事，无需填 PAT）</strong>
+              <div className="ag-secondary">
+                若上方显示 <code>gh-cli</code> 或拉取公开仓库提示 <code>invalid credentials</code>
+                ，通常说明本机 <code>gh</code> 登录已过期。在终端运行 <code>gh auth login</code>{" "}
+                重新授权即可自动生效。
+              </div>
+            </div>
+            <div style={{ marginTop: 6 }}>
+              <strong>方式 2：生成独立的 GitHub PAT（保存后自动优先于 gh-cli）</strong>
+              <ol className="ag-secondary" style={{ margin: "4px 0 0", paddingLeft: 18 }}>
+                <li>
+                  打开 GitHub 令牌创建页：
+                  <code>https://github.com/settings/personal-access-tokens/new</code>
+                </li>
+                <li>
+                  填写 <strong>Token name</strong>（如 <code>skill-studio</code>）与有效期。
+                </li>
+                <li>
+                  设置最小只读权限：仅拉公开仓库选 <strong>Public Repositories (read-only)</strong>
+                  ；需访问私有仓库则选对应仓库并在 <strong>Repository permissions</strong> 中将{" "}
+                  <strong>Contents</strong> 设为 <strong>Read-only</strong>。
+                </li>
+                <li>
+                  点 <strong>Generate token</strong> 复制 <code>github_pat_...</code>{" "}
+                  粘贴到上方输入框，再点「保存令牌至钥匙串」。
+                </li>
+              </ol>
+            </div>
+          </div>
+        </details>
       </section>
 
       <section aria-label="运行期偏好配置" className="ag-card">
         <h2 className="ag-section-title">检查周期、快照保留与回顾阈值偏好</h2>
         <form onSubmit={(e) => void handleSavePreferences(e)} className="ag-stack-sm">
           <div className="ag-grid-2">
-            <label className="ag-field">
+            <div className="ag-field">
               <span className="ag-field__label">运行期异步检查周期（退出应用零后台驻留）</span>
-              <select
+              <StudioSelect
                 aria-label="运行期异步检查周期"
                 value={String(autoCheckIntervalHours)}
-                onChange={(e) => setAutoCheckIntervalHours(Number(e.target.value))}
-                className="ag-select"
-              >
-                <option value="0">仅手动检查</option>
-                <option value="1">每 1 小时</option>
-                <option value="6">每 6 小时（默认）</option>
-                <option value="24">每 24 小时</option>
-              </select>
-            </label>
+                onValueChange={(next) => setAutoCheckIntervalHours(Number(next))}
+                options={[
+                  { value: "0", label: "仅手动检查" },
+                  { value: "1", label: "每 1 小时" },
+                  { value: "6", label: "每 6 小时（默认）" },
+                  { value: "24", label: "每 24 小时" },
+                ]}
+              />
+            </div>
 
             <label className="ag-field">
               <span className="ag-field__label">
@@ -509,27 +550,96 @@ export function SettingsView(props: SettingsViewProps): ReactElement {
           </p>
         ) : (
           <div className="ag-stack-sm">
-            {libraries.map((lib) => (
-              <div key={lib.libraryId} className="ag-subcard">
-                <div className="ag-row-between">
-                  <div>
-                    <strong>{lib.displayName}</strong>
-                    <TechnicalDetailsDisclosure
-                      summaryLabel="查看文件夹位置"
-                      items={[{ label: "技能库文件夹", value: lib.rootPath }]}
-                    />
-                  </div>
-                  <div className="ag-row">
-                    <StatusBadge tone={lib.isActive ? "primary" : "neutral"}>
-                      {lib.isActive ? "当前活动库" : "非活动已登记库"}
-                    </StatusBadge>
-                    <StatusBadge tone={lib.isGitRepo ? "accent" : "neutral"} dot={false}>
-                      {lib.isGitRepo ? "Git 仓库" : "普通目录"}
-                    </StatusBadge>
+            {libraries.map((lib) => {
+              const isRenaming = renamingLibraryId === lib.libraryId;
+              return (
+                <div key={lib.libraryId} className="ag-subcard">
+                  <div className="ag-row-between">
+                    <div style={{ flex: 1, minWidth: 0 }}>
+                      {isRenaming ? (
+                        <form
+                          onSubmit={(e) => {
+                            e.preventDefault();
+                            void (async () => {
+                              const trimmed = renameLibraryInput.trim();
+                              if (!trimmed) {
+                                setErrorMessage("技能库名称不能为空");
+                                return;
+                              }
+                              setErrorMessage(null);
+                              setStatusMessage(null);
+                              const resp = await window.skillStudio.invoke<RegisteredLibrary>(
+                                "library:rename",
+                                {
+                                  libraryId: lib.libraryId,
+                                  name: trimmed,
+                                },
+                              );
+                              if (!resp.ok || !resp.data) {
+                                setErrorMessage(resp.error?.message ?? "重命名技能库失败");
+                                return;
+                              }
+                              setRenamingLibraryId(null);
+                              setStatusMessage(`已将技能库重命名为：${resp.data.displayName}`);
+                              await onLibrariesChanged();
+                            })();
+                          }}
+                          className="ag-row"
+                          style={{ gap: 6, marginBottom: 4 }}
+                        >
+                          <input
+                            type="text"
+                            aria-label={`编辑资产库名称 ${lib.displayName}`}
+                            value={renameLibraryInput}
+                            onChange={(e) => setRenameLibraryInput(e.target.value)}
+                            maxLength={100}
+                            className="ag-input"
+                            style={{ maxWidth: 260, padding: "4px 8px", fontSize: 13 }}
+                          />
+                          <button type="submit" className="ag-btn ag-btn--primary ag-btn--sm">
+                            保存
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setRenamingLibraryId(null)}
+                            className="ag-btn ag-btn--sm"
+                          >
+                            取消
+                          </button>
+                        </form>
+                      ) : (
+                        <strong>{lib.displayName}</strong>
+                      )}
+                      <TechnicalDetailsDisclosure
+                        summaryLabel="查看文件夹位置"
+                        items={[{ label: "技能库文件夹", value: lib.rootPath }]}
+                      />
+                    </div>
+                    <div className="ag-row">
+                      {!isRenaming ? (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setErrorMessage(null);
+                            setRenamingLibraryId(lib.libraryId);
+                            setRenameLibraryInput(lib.displayName);
+                          }}
+                          className="ag-btn ag-btn--sm"
+                        >
+                          重命名
+                        </button>
+                      ) : null}
+                      <StatusBadge tone={lib.isActive ? "primary" : "neutral"}>
+                        {lib.isActive ? "当前活动库" : "非活动已登记库"}
+                      </StatusBadge>
+                      <StatusBadge tone={lib.isGitRepo ? "accent" : "neutral"} dot={false}>
+                        {lib.isGitRepo ? "Git 仓库" : "普通目录"}
+                      </StatusBadge>
+                    </div>
                   </div>
                 </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         )}
       </section>

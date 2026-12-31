@@ -6,10 +6,13 @@ import {
   createStudioEngineContext,
   executeRemoveAsset,
   initLibrary,
+  listLibraries,
   listLibraryAssets,
   listPeriodicReviewQueue,
   markAssetReviewed,
   planRemoveAsset,
+  readLibraryManifest,
+  renameLibrary,
   scanInstallations,
   switchActiveLibrary,
   unarchiveAsset,
@@ -410,6 +413,30 @@ describe("US1 Engine: Library Init/Switch, Read-Only Host Scan & Personal Knowle
       const scanElapsedMs = performance.now() - scanStart;
       expect(scanRes.evaluations).toHaveLength(1_000);
       expect(scanElapsedMs).toBeLessThan(500);
+    } finally {
+      ctx.close();
+    }
+  });
+
+  it("renames a registered library in both L1 manifest and L3 SQLite registry", () => {
+    const libDir = sandbox.createTempDir("rename-lib");
+    const ctx = createStudioEngineContext({ env: sandbox.env });
+    try {
+      const initialized = initLibrary(ctx, { dir: libDir, name: "主力技能哭", activate: true });
+      expect(initialized.library.displayName).toBe("主力技能哭");
+
+      const renamed = renameLibrary(ctx, {
+        libraryId: initialized.library.libraryId,
+        name: "主力技能库",
+      });
+      expect(renamed.displayName).toBe("主力技能库");
+      expect(readLibraryManifest(libDir).name).toBe("主力技能库");
+      expect(listLibraries(ctx)[0]?.displayName).toBe("主力技能库");
+      expect(ctx.resolveEffectiveLibrary()?.displayName).toBe("主力技能库");
+
+      expect(() =>
+        renameLibrary(ctx, { libraryId: initialized.library.libraryId, name: "   " }),
+      ).toThrow(/不能为空/);
     } finally {
       ctx.close();
     }

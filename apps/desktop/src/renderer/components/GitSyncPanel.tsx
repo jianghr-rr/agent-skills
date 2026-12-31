@@ -109,24 +109,36 @@ export function GitStatusBarBadge(props: {
   }
 
   let label = "本地非 Git 目录";
+  let tooltip = "当前为普通本地目录（点击前往「设置」查看备份或关联 Git）";
   if (status?.isGitRepo) {
-    label = status.hasMergeConflict
-      ? `Git 冲突停机 (${status.conflictFiles.length})`
-      : `Git ${status.branch ?? "HEAD"} · 变更 ${status.changedFiles.length} · ↑${status.ahead} ↓${status.behind}`;
+    if (status.hasMergeConflict) {
+      label = `Git 冲突停机 (${status.conflictFiles.length})`;
+      tooltip = "检测到 Git 合并冲突，点击前往「设置」处理";
+    } else {
+      label = `Git ${status.branch ?? "HEAD"} · 变更 ${status.changedFiles.length} · ↑${status.ahead} ↓${status.behind}`;
+      tooltip = "点击前往「设置」使用 Git 同步助手提交、拉取或推送";
+    }
   }
 
   const isConflict = Boolean(status?.hasMergeConflict);
+  const isGit = Boolean(status?.isGitRepo);
+  const toneClass = isConflict
+    ? " ag-topbar__git-btn--conflict"
+    : isGit
+      ? " ag-topbar__git-btn--git"
+      : "";
 
   return (
     <button
       type="button"
       data-testid="status-bar-git-badge"
       aria-label="状态栏 Git 同步状态"
+      title={tooltip}
       onClick={onOpenGitSettings}
-      className={`ag-btn ag-btn--pill${isConflict ? " ag-btn--danger-outline" : ""}`}
+      className={`ag-topbar__git-btn${toneClass}`}
     >
       <StudioIcon name={isConflict ? "alert" : "git-branch"} size={13} />
-      <span className={status?.isGitRepo ? "ag-mono" : undefined}>{label}</span>
+      <span className={isGit ? "ag-mono" : undefined}>{label}</span>
     </button>
   );
 }

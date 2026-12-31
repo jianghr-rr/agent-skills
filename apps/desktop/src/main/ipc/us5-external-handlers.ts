@@ -5,6 +5,8 @@ import {
   inspectExternalProvenance,
   listExternalInstallations,
   planAdopt,
+  removeBrokenExternalSymlinks,
+  removeExternalInstallation,
 } from "@skill-studio/engine";
 import {
   IpcExternalCheckUpstreamReadonlyRequestSchema,
@@ -13,6 +15,8 @@ import {
   IpcExternalInspectProvenanceRequestSchema,
   IpcExternalListRequestSchema,
   IpcExternalPlanAdoptRequestSchema,
+  IpcExternalRemoveBrokenSymlinksRequestSchema,
+  IpcExternalRemoveInstallationRequestSchema,
 } from "@skill-studio/shared";
 import type { StudioIpcRouter } from "../ipc-router.js";
 
@@ -67,4 +71,24 @@ export function registerUs5ExternalHandlers(router: StudioIpcRouter): void {
       planDigest: p.planDigest,
     });
   });
+
+  router.register(
+    "external:removeBrokenSymlinks",
+    IpcExternalRemoveBrokenSymlinksRequestSchema,
+    async (ctx, payload) => {
+      return removeBrokenExternalSymlinks(ctx, {
+        installPaths: payload.installPaths,
+      });
+    },
+  );
+
+  router.register(
+    "external:removeInstallation",
+    IpcExternalRemoveInstallationRequestSchema,
+    async (ctx, payload) => {
+      return removeExternalInstallation(ctx, {
+        installPath: payload.installPath,
+      });
+    },
+  );
 }
